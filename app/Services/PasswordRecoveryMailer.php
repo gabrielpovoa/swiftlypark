@@ -7,17 +7,15 @@ namespace App\Services;
 use App\Context\TenantContext;
 use App\Contracts\PasswordRecoveryMailerInterface;
 use PHPMailer\PHPMailer\Exception;
-use PHPMailer\PHPMailer\PHPMailer;
+use App\Shared\Infrastructure\Mail\SmtpMailerFactory;
 use RuntimeException;
 
 final class PasswordRecoveryMailer implements PasswordRecoveryMailerInterface
 {
     public function sendOtp(string $email, string $otp, int $ttlMinutes): void
     {
-        $mailer = new PHPMailer(true);
-
         try {
-            $this->configureSmtp($mailer);
+            $mailer = SmtpMailerFactory::create();
             $mailer->addAddress($email);
             $mailer->isHTML(true);
             $mailer->Subject = 'Código de recuperação SwiftlyPark';
@@ -77,10 +75,8 @@ final class PasswordRecoveryMailer implements PasswordRecoveryMailerInterface
         string $subtitle
     ): void
     {
-        $mailer = new PHPMailer(true);
-
         try {
-            $this->configureSmtp($mailer);
+            $mailer = SmtpMailerFactory::create();
             $mailer->addAddress($email);
             $mailer->isHTML(true);
             $mailer->Subject = $subject;
@@ -106,36 +102,6 @@ final class PasswordRecoveryMailer implements PasswordRecoveryMailerInterface
         }
     }
 
-    private function configureSmtp(PHPMailer $mailer): void
-    {
-        $host = trim((string) getenv('MAIL_HOST'));
-        $username = trim((string) getenv('MAIL_USERNAME'));
-        $password = (string) getenv('MAIL_PASSWORD');
-        $port = (int) getenv('MAIL_PORT');
-
-        if ($host === '' || $username === '' || $password === '' || $port < 1) {
-            throw new RuntimeException('Configuração SMTP incompleta no ambiente do worker.');
-        }
-
-        $encryption = strtolower(trim((string) (getenv('MAIL_ENCRYPTION') ?: 'tls')));
-
-        $mailer->isSMTP();
-        $mailer->Host = $host;
-        $mailer->SMTPAuth = true;
-        $mailer->Username = $username;
-        $mailer->Password = $password;
-        $mailer->Port = $port;
-        $mailer->CharSet = 'UTF-8';
-        $mailer->SMTPSecure = match ($encryption) {
-            'ssl', 'smtps' => PHPMailer::ENCRYPTION_SMTPS,
-            'none', '' => '',
-            default => PHPMailer::ENCRYPTION_STARTTLS,
-        };
-        $mailer->setFrom(
-            $username,
-            (string) (getenv('MAIL_FROM_NAME') ?: 'SwiftlyPark')
-        );
-    }
 
     private function buildHtmlTemplate(string $title, string $subtitle, string $highlight, string $footer): string
     {

@@ -201,9 +201,11 @@ final class AuditLogPresenter
         if ($log['entity'] === 'support_impersonation') {
             return match ($newValues['event'] ?? '') {
                 'IMPERSONATION_STARTED' => sprintf(
-                    'Modo suporte iniciado na empresa %s, visualizando como %s.',
+                    'Modo suporte iniciado na empresa %s, visualizando como %s.%s%s',
                     $newValues['target_company_name'] ?? ('#' . $log['entity_id']),
-                    $newValues['simulated_role_label'] ?? $newValues['simulated_role'] ?? 'perfil simulado'
+                    $newValues['simulated_role_label'] ?? $newValues['simulated_role'] ?? 'Super-Admin (sem simulação)',
+                    !empty($newValues['reason']) ? ' Motivo: ' . $newValues['reason'] . '.' : '',
+                    !empty($newValues['ticket_number']) ? ' Ticket ' . $newValues['ticket_number'] . '.' : ''
                 ),
                 'SUPPORT_PROFILE_CHANGED' => sprintf(
                     'Perfil de suporte alterado para %s na empresa %s.',
@@ -211,8 +213,16 @@ final class AuditLogPresenter
                     $newValues['target_company_name'] ?? ('#' . $log['entity_id'])
                 ),
                 'IMPERSONATION_ENDED' => sprintf(
-                    'Modo suporte encerrado na empresa %s.',
-                    $newValues['target_company_name'] ?? ('#' . $log['entity_id'])
+                    'Modo suporte encerrado na empresa %s%s.',
+                    $newValues['target_company_name'] ?? ('#' . $log['entity_id']),
+                    match ($newValues['end_reason'] ?? null) {
+                        'EXPIRED' => ' por expiração do prazo',
+                        'REPLACED' => ' ao iniciar outro acesso de suporte',
+                        'LOGOUT' => ' no logout',
+                        'REVOKED' => ' por revogação do papel de Super-Admin',
+                        'MANUAL' => ' manualmente',
+                        default => '',
+                    }
                 ),
                 default => sprintf('Modo suporte atualizado para a empresa #%s.', $log['entity_id']),
             };

@@ -24,7 +24,7 @@ final class UserProvisioningService
         private ?PasswordGeneratorService $passwords = null,
         private ?PasswordRecoveryMailerInterface $mailer = null
     ) {
-        $this->notifications ??= new NotificationService();
+        $this->notifications ??= new NotificationService(connection: $this->connection);
         $this->passwords ??= new PasswordGeneratorService();
         $this->mailer ??= QueuedPasswordRecoveryMailer::fromConnection($this->connection);
     }
@@ -108,6 +108,8 @@ final class UserProvisioningService
 
             $this->dispatch(new UserCreatedEvent($userId, $email, $companyId, $roleId));
             $this->mailer->sendTemporaryPassword($email, $temporaryPassword);
+            // Enfileirado na mesma transação: só sai se o usuário for criado.
+            $this->notifications->accountCreated($email, $name, (string) $company['name']);
 
             $this->connection->commit();
         } catch (\Throwable $throwable) {
@@ -118,7 +120,6 @@ final class UserProvisioningService
             throw $throwable;
         }
 
-        $this->notifications->accountCreated($email, $name, (string) $company['name']);
         $this->audit?->log('CREATE', [
             'entity' => 'identity',
             'entity_id' => $userId,

@@ -10,8 +10,10 @@ use App\Context\IdentityContext;
 use App\Context\RequestIdentity;
 use App\Exceptions\UnauthorizedException;
 use App\Exceptions\AccessRevokedException;
+use App\Exceptions\SupportSessionExpiredException;
 use App\Identity\Infrastructure\UserAccessRepository;
 use App\Repositories\TenantRepository;
+use App\Support\Application\SupportAccessService;
 use Config\Database;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -49,6 +51,7 @@ final class IdentityMiddleware
         $resolver = new RolePermissionResolver(new RbacRepository($connection));
         $globalAuthorization = $resolver->resolve($userId, null);
         $isPlatformAdmin = $this->hasPlatformAdminRole($globalAuthorization->roleSlugs());
+        $this->assertSupportSessionIsActive($connection, $userId, $isPlatformAdmin);
         $companyId = $this->isGlobalDashboardRequest() && $isPlatformAdmin
             ? null
             : $this->resolveCompanyId($tenantRepository, $resolver, $userId);
@@ -122,6 +125,44 @@ final class IdentityMiddleware
         }
 
         return null;
+    }
+
+    /**
+     * O modo suporte vale no banco, não só na sessão PHP: a cada requisição a
+     * sessão de suporte é revalidada (existe, pertence ao usuário e à empresa,
+     * não foi encerrada e não expirou). Caso contrário, o contexto da empresa
+     * é removido e a requisição é interrompida.
+     */
+    private function assertSupportSessionIsActive(\PDO $connection, int $userId, bool $isPlatformAdmin): void
+    {
+        $support = $_SESSION['support_impersonation'] ?? null;
+        if (!is_array($support)) {
+            return;
+        }
+
+        $accessSessionId = $this->normalizeCompanyId($support['access_session_id'] ?? null);
+        $companyId = $this->normalizeCompanyId($support['company_id'] ?? null);
+        $service = SupportAccessService::fromConnection($connection, [
+            'email' => is_string($_SESSION['user_email'] ?? null) ? $_SESSION['user_email'] : null,
+            'ip_address' => $this->resolveIpAddress(),
+        ]);
+
+        if ($isPlatformAdmin && $accessSessionId !== null && $companyId !== null) {
+            $session = $service->activeSession($accessSessionId, $userId, $companyId);
+            if ($session !== null) {
+                $_SESSION['support_impersonation']['expires_at'] = (string) $session['expires_at'];
+
+                return;
+            }
+        } elseif ($accessSessionId !== null) {
+            // Perdeu o papel de Super-Admin com o suporte aberto.
+            $service->end($accessSessionId, $userId, SupportAccessService::END_REVOKED);
+        }
+
+        unset($_SESSION['support_impersonation'], $_SESSION['company_id']);
+        $_SESSION['support_access_notice'] = 'Sua sessão de suporte expirou ou foi encerrada. Inicie um novo acesso informando o motivo.';
+
+        throw new SupportSessionExpiredException('A sessão de suporte não está mais ativa.');
     }
 
     private function supportAuthorization(

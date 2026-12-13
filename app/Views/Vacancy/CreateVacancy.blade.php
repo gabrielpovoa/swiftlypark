@@ -29,6 +29,7 @@
         @endif
 
         <form action="/CreateVacancy/store" method="POST" class="space-y-6" aria-label="Formulário para criação de novas vagas">
+{!! \App\Security\Csrf::field() !!}
 
             <div class="space-y-2">
                 <label for="category" class="text-xs font-black uppercase tracking-[0.2em] text-slate-500 ml-1">Categoria do Veículo</label>

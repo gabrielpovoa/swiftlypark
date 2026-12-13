@@ -15,7 +15,6 @@ $views = [
     'About/about',
     'Audit/index',
     'Contact/contact',
-    'Contact/ticket',
     'Finance/index',
     'Finance/print',
     'Home/home',

@@ -1,314 +1,333 @@
 # SwiftlyPark
 
-Sistema SaaS multiempresa para gestão de estacionamentos, com operação de vagas, check-in/check-out, financeiro, auditoria, RBAC, governança de usuários e dashboard global para Super-Admin.
+**SaaS multiempresa para gestão de estacionamentos.** Vagas, check-in/checkout,
+cobrança rotativa e mensalista, financeiro, auditoria e governança de acesso, com
+isolamento total entre empresas e um modo de suporte auditado para a equipe da
+plataforma.
 
-O projeto usa PHP em arquitetura MVC, MySQL e Docker. A aplicação roda com Apache apontando para `public/`.
+![PHP](https://img.shields.io/badge/PHP-8.2%2B-777BB4?logo=php&logoColor=white)
+![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![CI](https://github.com/gabrielpovoa/swiftlypark/actions/workflows/ci.yml/badge.svg)
 
-## O Que Existe Hoje
+---
 
-- Autenticação com login, logout, recuperação de senha por OTP e troca obrigatória de senha.
-- Gestão operacional de vagas, check-in e checkout de veículos.
-- Dashboard operacional por empresa.
-- Relatórios de movimentações.
-- Financeiro com visão analítica, exportação CSV, impressão e ajustes/reembolsos.
-- Auditoria por empresa e auditoria global para perfis de plataforma.
-- Multi-tenancy com isolamento por `company_id`.
-- Troca de empresa pelo Tenant Switcher.
-- Governança de usuários, empresas, vínculos e permissões.
-- RBAC com roles e permissions.
-- Permissões extras por vínculo usuário-empresa.
-- Dashboard Global para Super-Admin com KPIs agregados.
-- Modo suporte/impersonation para Super-Admin acessar ambientes de empresas.
-- Upload de foto de perfil e logo de empresa.
+## Sumário
 
-## Papéis e Contextos
+- [Funcionalidades](#funcionalidades)
+- [Início rápido](#início-rápido)
+- [Configuração](#configuração)
+- [Arquitetura](#arquitetura)
+- [Segurança](#segurança)
+- [Fila de jobs e e-mails](#fila-de-jobs-e-e-mails)
+- [Tickets de suporte](#tickets-de-suporte)
+- [Acesso de suporte ao ambiente do cliente](#acesso-de-suporte-ao-ambiente-do-cliente)
+- [Banco de dados e migrations](#banco-de-dados-e-migrations)
+- [Testes e CI](#testes-e-ci)
+- [Estrutura do projeto](#estrutura-do-projeto)
+- [Documentação](#documentação)
 
-O sistema separa três conceitos:
+---
 
-- **Papel global:** define poderes na plataforma, como `super-admin` e `master`.
-- **Papel na empresa:** define o que o usuário pode fazer dentro de uma empresa, como `admin`, `operator`, `finance` ou `auditor`.
-- **Contexto ativo:** define qual empresa está sendo usada na sessão atual.
+## Funcionalidades
 
-Um Super-Admin pode acessar o Dashboard Global e também entrar no contexto de uma empresa para suporte. Quando estiver atuando em uma empresa, o sistema deve deixar isso visível por banner e auditar as ações.
+| Área | O que faz |
+| --- | --- |
+| **Operação** | Vagas por categoria (carro, moto, caminhão, app), check-in, checkout com cálculo de tarifa e recibo por e-mail. |
+| **Cobrança** | Tarifas dinâmicas por empresa, contratos mensalistas (criação, renovação, cancelamento). |
+| **Financeiro** | Ledger financeiro, dashboard analítico, exportação CSV, impressão, ajustes e reembolsos. |
+| **Multi-tenancy** | Isolamento por `company_id`, troca de empresa (Tenant Switcher), filtros obrigatórios nos repositórios. |
+| **Acesso** | RBAC com papéis globais e por empresa, permissões extras por vínculo, governança de usuários. |
+| **Auditoria** | Trilha de ações sensíveis por empresa e global, com IP, request id e contexto de suporte. |
+| **Plataforma** | Dashboard global para Super-Admin com KPIs consolidados e alertas de segurança. |
+| **Suporte** | Tickets persistidos com e-mails via fila; acesso assistido ao ambiente do cliente com motivo, prazo e auditoria. |
+| **Conta** | Login com proteção contra força bruta, recuperação de senha por OTP, troca obrigatória de senha. |
 
-Mais detalhes estão em:
+### Papéis
 
-- [spec-saas-eight.md](docs/specs/spec-saas-eight.md)
-- [spec-super-admin-support-mode.md](docs/specs/spec-super-admin-support-mode.md)
-- [spec-multi-tenancy.md](docs/specs/spec-multi-tenancy.md)
-- [spec-auth-rebac-governance.md](docs/specs/spec-auth-rebac-governance.md)
+| Papel | Escopo | Exemplo de uso |
+| --- | --- | --- |
+| `super-admin` | Plataforma | Dashboard global, gestão de empresas, suporte a clientes. |
+| `admin` | Empresa | Gerencia usuários, cobrança e configurações da própria empresa. |
+| `operator` | Empresa | Check-in e checkout. |
+| `finance` | Empresa | Financeiro, relatórios e ajustes. |
+| `auditor` | Empresa | Consulta da auditoria. |
 
-## Stack
+Um mesmo usuário pode ter papéis diferentes em empresas diferentes. A **empresa
+ativa** da sessão define qual papel vale em cada requisição.
 
-- PHP 8.2
-- MySQL 8.0
-- Apache
-- Docker / Docker Compose
-- Composer
-- PHPMailer
-- PhpSpreadsheet
-- Tailwind via CDN/markup nas views
-- Lucide icons nas views
+---
 
-## Estrutura
+## Início rápido
 
-```text
-swiftlypark/
-├── app/
-│   ├── Authorization/       # RBAC, roles e permissions
-│   ├── Bootstrap/           # Bootstrap de tenant/schema
-│   ├── Context/             # IdentityContext e TenantContext
-│   ├── Controllers/         # Controllers MVC
-│   ├── Middleware/          # Auth, tenant e autorização
-│   ├── Repositories/        # Acesso a dados
-│   ├── Services/            # Serviços de domínio e segurança
-│   └── Views/               # Views PHP
-├── config/                  # Configuração de banco
-├── core/                    # Router e Controller base
-├── database/
-│   ├── migrations/          # Migrações incrementais
-│   └── legacy/heidisql/     # Dump e scripts SQL históricos
-├── docs/
-│   ├── architecture/        # Roadmap, testes e visão do sistema
-│   ├── refactors/           # Handoffs numerados de refatoração
-│   └── specs/               # Especificações funcionais/técnicas
-├── public/                  # index.php, assets e uploads
-├── routes/web.php           # Rotas HTTP
-├── tests/                   # Testes de segurança, tenant e governança
-├── compose.yaml             # Ambiente Docker
-├── Dockerfile
-└── composer.json
-```
-
-## Como Rodar
-
-Pré-requisitos:
-
-- Docker
-- Docker Compose
-
-Suba o ambiente:
+Pré-requisitos: **Docker** e **Docker Compose**.
 
 ```bash
+# 1. Configuração
+cp .env.example .env
+# edite .env: JOB_QUEUE_KEY e, para e-mails, MAIL_* e SUPPORT_TEAM_EMAIL
+
+# 2. Subir os serviços (app, worker, MySQL, phpMyAdmin)
 docker compose up -d --build
+
+# 3. Criar/atualizar o schema
+docker compose exec app php cli/migrate.php migrate
+
+# 4. Criar o primeiro Super-Admin (a senha temporária vai por e-mail via fila)
+docker compose exec app php cli/create-super-admin.php \
+  --name="Administrador da Plataforma" \
+  --email="admin@example.com"
 ```
 
-Acesse:
+| Serviço | Endereço |
+| --- | --- |
+| Aplicação | http://localhost:8080 |
+| phpMyAdmin | http://localhost:8081 |
+| MySQL (host) | `127.0.0.1:3306`, banco `parking` |
 
-- Aplicação: http://localhost:8080
-- phpMyAdmin: http://localhost:8081
+> As credenciais `root/root` do `compose.yaml` servem **apenas para
+> desenvolvimento local**.
 
-Banco local:
+---
 
-```text
-Host: db
-Database: parking
-User: root
-Password: root
+## Configuração
+
+Todas as opções estão documentadas em [`.env.example`](.env.example). Variáveis
+definidas no ambiente real (compose, CI, orquestrador) têm precedência sobre o
+`.env`, e o arquivo é opcional em containers.
+
+| Variável | Para quê |
+| --- | --- |
+| `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | Conexão MySQL. |
+| `JOB_QUEUE_KEY` | Chave AES-256-GCM dos payloads da fila (mín. 24 caracteres). **Obrigatória.** |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_*` | SMTP usado pelo worker. |
+| `SUPPORT_TEAM_EMAIL` | Caixa que recebe os tickets. |
+| `SUPPORT_ACCESS_TTL_MINUTES` | Duração máxima de um acesso de suporte (padrão 60). |
+| `SUPPORT_ACCESS_NOTIFY_TENANT` | `true` avisa os admins da empresa quando o suporte entra. |
+| `LOGIN_MAX_ATTEMPTS`, `LOGIN_WINDOW_MINUTES`, `LOGIN_LOCK_MINUTES` | Proteção contra força bruta. |
+| `APP_FORCE_HTTPS`, `APP_TRUST_PROXY` | Cookie `Secure` e HSTS atrás de HTTPS/proxy. |
+| `APP_DEBUG` | Exibe erros PHP (nunca em produção). |
+
+---
+
+## Arquitetura
+
+PHP com MVC próprio, organizado em módulos com camadas
+`Domain` / `Application` / `Infrastructure` / `Presentation`. As views usam Blade
+(`illuminate/view`) e o Apache aponta para `public/`.
+
+```mermaid
+flowchart LR
+    B[Navegador] -->|HTTP + CSRF| R[Router]
+    R --> M[IdentityMiddleware<br/>TenantMiddleware<br/>AuthorizeMiddleware]
+    M --> C[Controllers]
+    C --> S[Serviços de aplicação]
+    S --> DB[(MySQL)]
+    S -->|JobDispatcher| Q[(background_jobs)]
+    W[Worker] -->|reserva / retry| Q
+    W --> SMTP[SMTP]
 ```
 
-Para acessar pelo host, use:
+Uma requisição autenticada passa por:
 
-```text
-Host: 127.0.0.1
-Port: 3306
-Database: parking
-User: root
-Password: root
-```
+1. **Router**: valida o token CSRF de toda requisição que altera estado.
+2. **IdentityMiddleware**: carrega o usuário, confere se o acesso não foi
+   revogado, revalida a sessão de suporte e resolve as permissões.
+3. **TenantMiddleware**: define a empresa ativa e bloqueia acesso a empresa
+   sem vínculo, gerando alerta de segurança.
+4. **AuthorizeMiddleware**: exige a permissão da rota (ex.: `vehicle.checkout`).
 
-Se o banco estiver vazio, importe o dump:
+Módulos em `app/`: `Parking`, `Billing`, `Finance`, `Companies`, `Identity`,
+`Authorization`, `Support` e `Shared` (value objects, fila, SMTP).
 
-```text
-database/legacy/heidisql/parking.sql
-```
+---
 
-O bootstrap da aplicação também cria/ajusta parte da infraestrutura SaaS automaticamente quando o app inicia, como tabelas de tenant, vínculos e colunas `company_id` em tabelas operacionais existentes.
+## Segurança
 
-## Rotas Principais
+| Ameaça | Proteção |
+| --- | --- |
+| **CSRF** | Token por sessão validado no `Router` para todo POST/PUT/PATCH/DELETE (419 se inválido). `public/js/Csrf.js` injeta o token em formulários e `fetch`. Logout só por POST. |
+| **SQL injection** | Prepared statements reais (`EMULATE_PREPARES=false`), *stacked queries* desabilitadas e `tests/SqlInjectionGuardTest.php` barrando SQL interpolado ou superglobais em `prepare/query/exec`. |
+| **XSS** | Escape no Blade/`htmlspecialchars`; e-mails escapam todo conteúdo do usuário; `nosniff`. |
+| **Sessão** | Cookie `HttpOnly` + `SameSite=Lax` (+ `Secure` em HTTPS), modo estrito, ID regenerado no login e na entrada em suporte, token CSRF rotacionado. |
+| **Força bruta** | Bloqueio por e-mail+IP após N falhas, mensagem genérica (sem enumeração de e-mails) e verificação de senha com tempo constante. |
+| **Clickjacking** | `X-Frame-Options: SAMEORIGIN`. |
+| **Vazamento entre empresas** | Filtro obrigatório de `company_id` nos repositórios (*fail-closed*) e auditoria de tentativas de acesso cruzado. |
+| **Vazamento de erros** | `display_errors` desligado; falhas de banco vão só para o log. |
+| **Dados sensíveis na fila** | Payloads cifrados (AES-256-GCM, autenticado) e apagados quando o job conclui. |
+| **Header injection em e-mail** | Nomes e assuntos sem quebras de linha nem caracteres de controle (`SmtpMailerFactory::headerSafe`). |
 
-```text
-/                         Redireciona conforme sessão e papel
-/login                    Login
-/operational/dashboard    Dashboard operacional da empresa ativa
-/admin/dashboard          Dashboard global do Super-Admin
-/admin                    Governança de usuários e permissões
-/admin/companies          Diretório de empresas
-/identity                 Gestão de identidades
-/audit                    Trilha de auditoria
-/vacancy                  Consulta operacional
-/vacancy/apply            Check-in
-/vacancy/manage           Gestão de vagas ocupadas
-/finance                  Financeiro
-/Profile                  Perfil do usuário
-```
+Checklist de produção: [`docs/operations/security-hardening-go-live.md`](docs/operations/security-hardening-go-live.md).
 
-APIs internas usadas pela interface:
+---
 
-```text
-GET  /api/v1/user/tenants
-POST /api/v1/tenant/switch
-GET  /api/v1/permissions/context
-```
+## Fila de jobs e e-mails
 
-## Multi-Tenancy
+**Nenhum e-mail é enviado dentro de uma requisição HTTP.** A aplicação grava um
+job em `background_jobs` e o serviço `worker` faz o envio. Se o SMTP estiver
+lento ou fora do ar, o usuário não espera e nada se perde.
 
-O isolamento por empresa usa `company_id`.
+| Job | Quando |
+| --- | --- |
+| `mail.password_otp` | Recuperação de senha. |
+| `mail.temporary_password` / `mail.reactivation_password` | Criação/reativação de usuário. |
+| `mail.account_created` | Boas-vindas a uma nova conta. |
+| `mail.checkout_receipt` | Recibo de checkout (um por estadia). |
+| `mail.support_ticket.team` / `mail.support_ticket.confirmation` | Novo ticket de suporte. |
+| `mail.support_access.notice` | Aviso aos admins da empresa sobre acesso de suporte (opcional). |
 
-Principais tabelas:
+**Garantias:**
 
-- `companies`
-- `company_user`
-- `company_user_permissions`
-- `user_roles`
-- `roles`
-- `permissions`
-- `role_permissions`
-- `audit_logs`
-
-Repositórios devem aplicar filtro de tenant por padrão. Quando uma consulta precisa ser global, como no Dashboard Global do Super-Admin, o acesso deve ser explícito com `withoutTenantFilter()`.
-
-## RBAC e Permissões
-
-O RBAC combina:
-
-- roles globais da plataforma;
-- roles por empresa;
-- permissões herdadas da role;
-- permissões extras por vínculo usuário-empresa.
-
-Permissões por empresa devem afetar apenas aquele vínculo específico. Exemplo: um usuário pode ser `operator` na SwiftlyPark e ter outro papel/permissões em outra empresa.
-
-## Auditoria
-
-A auditoria registra ações sensíveis e pode ser consultada em três escopos:
-
-- Global, para Super-Admin/Master.
-- Empresa específica.
-- Empresa atual da sessão.
-
-Em modo suporte, a auditoria deve registrar o usuário real, a empresa acessada e o contexto usado na operação.
-
-## Dashboard Global
-
-O Dashboard Global é reservado para papéis globais de plataforma, como `super-admin` e `master`.
-
-Ele mostra KPIs agregados, como:
-
-- empresas ativas;
-- check-ins;
-- sessões ativas;
-- faturamento total;
-- alertas de segurança;
-- ranking/resumo por empresa.
-
-Essa tela não deve exibir formulário de check-in rápido para evitar operação acidental fora do contexto correto.
-
-## Modo Suporte do Super-Admin
-
-O Super-Admin pode acessar o ambiente de empresas para suporte. A proposta documentada é separar:
-
-- empresa selecionada;
-- perfil simulado;
-- permissões customizadas temporárias;
-- identidade global real.
-
-Esse estado deve ser temporário, salvo em sessão e sempre visível no layout por meio de banner.
-
-Documento de referência:
-
-- [spec-super-admin-support-mode.md](docs/specs/spec-super-admin-support-mode.md)
-
-## Uploads
-
-Uploads ficam em:
-
-```text
-public/uploads/
-public/uploads/companies/
-```
-
-No Docker, `compose.yaml` prepara o volume `swiftly-uploads` com permissão para o usuário do Apache (`www-data`).
-
-## Testes
-
-Testes disponíveis:
+- **Transacional:** o job é gravado na mesma transação do dado que o originou
+  (ticket, checkout, usuário). Se a transação falhar, o e-mail não sai.
+- **Idempotente:** jobs com `unique_key` (recibo, ticket) nunca duplicam.
+- **Retry com backoff:** 30s, 60s, 120s... até 1h; depois `FAILED`.
+- **Falha permanente:** erros que não se resolvem com retry (destinatário
+  inválido, payload corrompido) vão direto para `FAILED`.
+- **Recuperação:** jobs presos em `PROCESSING` por worker interrompido voltam
+  para a fila.
 
 ```bash
-php tests/TenantContextTest.php
-php tests/RepositoryTenantIsolationTest.php
-php tests/SecurityTestSuite.php
-php tests/GovernanceUserManagementTest.php
+docker compose logs -f worker                         # acompanhar o worker
+docker compose exec app php cli/jobs.php stats        # contagem por status
+docker compose exec app php cli/jobs.php failed       # últimos erros
+docker compose exec app php cli/jobs.php retry        # reprocessar FAILED (--id=N para um só)
+docker compose exec app php cli/jobs.php purge --days=30
 ```
 
-Lint rápido de um arquivo PHP:
+**Criar um job novo:** registre o handler em
+`app/Shared/Application/DefaultJobHandlers.php` e enfileire com
+`JobDispatcher::fromConnection($pdo)->dispatch('mail.meu_job', $payload)`.
 
-```bash
-php -l app/Controllers/AlgumController.php
+---
+
+## Tickets de suporte
+
+Em **Contato**, o usuário abre um ticket. O sistema:
+
+1. valida os dados e aplica limite por hora (`SUPPORT_TICKET_HOURLY_LIMIT`);
+2. grava o ticket em `support_tickets` com número `TK-AAAAMMDD-XXXXXX`;
+3. enfileira o aviso à equipe (com *Reply-To* do solicitante) e a confirmação ao
+   solicitante;
+4. redireciona (Post/Redirect/Get), então recarregar a página não duplica o
+   ticket.
+
+O usuário vê o número na hora e a lista dos seus últimos tickets.
+
+---
+
+## Acesso de suporte ao ambiente do cliente
+
+O Super-Admin pode entrar no ambiente de uma empresa para dar suporte. O acesso
+é **justificado, temporário e auditado**:
+
+```mermaid
+sequenceDiagram
+    actor SA as Super-Admin
+    participant App
+    participant DB as support_access_sessions
+    participant Audit as audit_logs
+    SA->>App: escolhe a empresa + motivo (+ ticket)
+    App->>DB: cria sessão (expira em N min)
+    App->>Audit: IMPERSONATION_STARTED (motivo, ticket)
+    loop cada requisição
+        App->>DB: sessão ativa, do mesmo usuário e empresa?
+    end
+    alt expirou / encerrou / logout
+        App->>DB: encerra (EXPIRED, MANUAL, LOGOUT...)
+        App->>Audit: IMPERSONATION_ENDED
+        App-->>SA: volta ao dashboard global
+    end
 ```
 
-## Migrations de banco
+- **Motivo obrigatório** (mín. 10 caracteres). O **ticket** é opcional; se
+  informado, precisa existir e ser da mesma empresa.
+- **Prazo:** expira em `SUPPORT_ACCESS_TTL_MINUTES` (padrão 60 min).
+- **Validação no banco a cada requisição:** encerrar a sessão no banco corta o
+  acesso imediatamente, mesmo com a sessão PHP aberta.
+- **Uma sessão por vez:** entrar em outra empresa encerra a anterior.
+- **Perfil simulado:** dentro do suporte, o Super-Admin pode navegar como
+  `admin`, `operator` etc. para reproduzir o que o cliente vê.
+- **Visibilidade:** banner fixo com empresa, perfil, motivo, ticket, horário de
+  expiração e botão **Encerrar suporte**.
+- **Transparência opcional:** com `SUPPORT_ACCESS_NOTIFY_TENANT=true`, os admins
+  da empresa recebem um e-mail sempre que o suporte entra.
 
-Migrations são gerenciadas pelo Phinx e nunca são executadas durante requisições
-HTTP. Antes de publicar uma nova versão, execute:
+---
+
+## Banco de dados e migrations
+
+Migrations com **Phinx**, executadas só por CLI (nunca durante requisições) e
+protegidas contra execução concorrente (`GET_LOCK`).
 
 ```bash
 docker compose exec app php cli/migrate.php status
 docker compose exec app php cli/migrate.php migrate
-```
-
-Para criar uma nova migration reversível:
-
-```bash
+docker compose exec app php cli/migrate.php rollback
 docker compose exec app php cli/migrate.php create AddExampleColumn
 ```
 
-O primeiro `migrate` cria uma instalação vazia ou adota com segurança um banco
-existente cujo schema já esteja completo. Bancos parciais são recusados. Veja o
-runbook completo em `docs/operations/database-migrations.md`.
+O primeiro `migrate` cria o schema em um banco vazio ou adota um banco existente
+cujo schema já esteja completo. Runbook completo:
+[`docs/operations/database-migrations.md`](docs/operations/database-migrations.md).
 
-## Comandos Úteis
+---
 
-Subir o ambiente:
-
-```bash
-docker compose up -d --build
-```
-
-Ver containers:
+## Testes e CI
 
 ```bash
-docker compose ps
+bash tests/ci/run-unit.sh            # unitários, segurança e contratos (sem banco)
+bash tests/ci/run-static-analysis.sh # lint PHP/JS, composer audit, segredos versionados
+bash tests/ci/run-integration.sh     # MySQL real: migrations, concorrência, fila, suporte
 ```
 
-Acessar o container da aplicação:
+A integração exige `DB_*` e `JOB_QUEUE_KEY` apontando para um banco **descartável**.
 
-```bash
-docker exec -it swiftlypark-app bash
+O CI (GitHub Actions) roda as três suítes e o build da imagem Docker. O fluxo é
+**Git Flow**: `feature/*` → `develop` → `release/*` → `main`
+([`docs/operations/ci-cd-gitflow.md`](docs/operations/ci-cd-gitflow.md)).
+
+---
+
+## Estrutura do projeto
+
+```text
+swiftlypark/
+├── app/
+│   ├── Authorization/   # RBAC, resolução de papéis/permissões
+│   ├── Billing/         # tarifas e contratos mensalistas
+│   ├── Companies/       # empresas e tipos de vaga
+│   ├── Context/         # IdentityContext e TenantContext por requisição
+│   ├── Controllers/     # controllers transversais (login, perfil, contato, API de tenant)
+│   ├── Finance/         # ledger, relatórios, ajustes
+│   ├── Identity/        # provisionamento e ciclo de vida de usuários
+│   ├── Middleware/      # identidade, tenant, autorização
+│   ├── Parking/         # vagas, check-in, checkout
+│   ├── Security/        # CSRF, sessão, headers, throttle de login
+│   ├── Shared/          # fila de jobs, SMTP, value objects
+│   ├── Support/         # tickets e sessões de acesso de suporte
+│   └── Views/           # templates Blade
+├── cli/                 # worker.php, jobs.php, migrate.php, create-super-admin.php
+├── config/              # banco e carregamento de ambiente
+├── core/                # Router, Controller base, renderer Blade
+├── database/phinx/      # migrations
+├── docs/                # arquitetura, specs, operações, histórico de refatorações
+├── public/              # index.php, JS e uploads
+├── routes/web.php       # rotas e guardas de acesso
+└── tests/               # unitários, segurança e integração
 ```
 
-Acessar o MySQL:
+---
 
-```bash
-docker exec -it swiftlypark-db mysql -uroot -proot parking
-```
+## Documentação
 
-Ver logs da aplicação:
+- [`docs/README.md`](docs/README.md): índice geral.
+- [`docs/refactors/`](docs/refactors/README.md): histórico de refatorações
+  (a mais recente é a
+  [REFACTOR-046](docs/refactors/REFACTOR-046-SECURITY-JOBS-SUPPORT-ACCESS.md)).
+- [`docs/specs/`](docs/specs/): especificações funcionais e de segurança.
+- [`docs/operations/`](docs/operations/): migrations, CI/CD e checklist de produção.
 
-```bash
-docker logs swiftlypark-app
-```
+## Licença
 
-## Desenvolvimento
-
-Ao alterar regras de tenant, RBAC, auditoria ou governança:
-
-1. Verifique se o acesso continua respeitando `company_id`.
-2. Confirme se Super-Admin global não depende da role tenant ativa.
-3. Confirme se ações sensíveis geram auditoria.
-4. Rode os testes relacionados.
-5. Rode `php -l` nos arquivos alterados.
-
-## Repositório
-
-https://github.com/gabrielpovoa/swiftlypark
+Distribuído sob a licença [Apache 2.0](LICENSE).

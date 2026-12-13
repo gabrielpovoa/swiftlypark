@@ -14,6 +14,8 @@ use App\Repositories\AuditLogRepository;
 use App\Repositories\TenantRepository;
 use App\Services\AuthorizationService;
 use App\Services\SecurityAuditService;
+use App\Support\Application\SupportAccessService;
+use App\Support\Domain\SupportValidationException;
 use Config\Database;
 use Core\Controller;
 use Throwable;
@@ -90,22 +92,45 @@ final class ApiTenantController extends Controller
                 return ['error' => 'Empresa não encontrada.'];
             }
 
-            $_SESSION['company_id'] = (int) $company['id'];
-            if ($isPlatformAdmin) {
+            // Super-Admin entrando em empresa da qual NÃO é membro = suporte ao
+            // cliente: exige motivo, tem prazo e fica auditado.
+            $isSupportAccess = $isPlatformAdmin && !$hasMembership;
+            if ($isSupportAccess) {
+                try {
+                    $accessSession = $this->supportAccess($connection)->start(
+                        $identity->userId(),
+                        (int) $company['id'],
+                        (string) $company['name'],
+                        $payload['reason'] ?? '',
+                        $payload['ticket_number'] ?? null,
+                        $identity->ipAddress(),
+                        (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')
+                    );
+                } catch (SupportValidationException $exception) {
+                    http_response_code(422);
+
+                    return ['error' => $exception->getMessage(), 'requires_reason' => true];
+                }
+
+                session_regenerate_id(true);
                 $_SESSION['support_impersonation'] = [
+                    'access_session_id' => (int) $accessSession['id'],
                     'super_admin_user_id' => $identity->userId(),
                     'company_id' => (int) $company['id'],
                     'company_name' => (string) $company['name'],
+                    'reason' => (string) $accessSession['reason'],
+                    'ticket_number' => $accessSession['ticket_number'],
                     'profile_selected' => false,
                     'simulated_role' => null,
                     'simulated_role_label' => 'Super-Admin (sem simulação)',
                     'extra_permissions' => [],
-                    'started_at' => $identity->requestedAt()->format('Y-m-d H:i:s.u'),
+                    'started_at' => (string) $accessSession['started_at'],
+                    'expires_at' => (string) $accessSession['expires_at'],
                 ];
-                $this->recordImpersonationStart(new AuditLogRepository($connection), $company, null);
             } else {
                 unset($_SESSION['support_impersonation']);
             }
+            $_SESSION['company_id'] = (int) $company['id'];
 
             TenantContext::instance()->setCompany(Company::reconstitute(
                 (int) $company['id'],
@@ -132,7 +157,7 @@ final class ApiTenantController extends Controller
                     $authorization->roleSlugs(),
                     $authorization->roleMetadata()->toArray()
                 ),
-                'support_impersonation' => $isPlatformAdmin,
+                'support_impersonation' => $isSupportAccess,
                 'support_profile' => $_SESSION['support_impersonation'] ?? null,
                 'redirect_url' => '/operational/dashboard',
             ];
@@ -154,6 +179,19 @@ final class ApiTenantController extends Controller
             $authorization = (new RolePermissionResolver(
                 new RbacRepository($connection)
             ))->resolve($identity->userId(), null);
+            $accessSessionId = filter_var(
+                $_SESSION['support_impersonation']['access_session_id'] ?? null,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            if ($accessSessionId !== false) {
+                $this->supportAccess($connection)->end(
+                    (int) $accessSessionId,
+                    $identity->userId(),
+                    SupportAccessService::END_MANUAL
+                );
+            }
+
             unset($_SESSION['company_id'], $_SESSION['support_impersonation']);
             $_SESSION['permissions'] = $authorization->permissions();
             $_SESSION['role_slugs'] = $authorization->roleSlugs();
@@ -183,15 +221,32 @@ final class ApiTenantController extends Controller
             }
 
             $companyId = filter_var(
-                $_SESSION['support_impersonation']['company_id'] ?? $_SESSION['company_id'] ?? null,
+                $_SESSION['support_impersonation']['company_id'] ?? null,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+            $accessSessionId = filter_var(
+                $_SESSION['support_impersonation']['access_session_id'] ?? null,
                 FILTER_VALIDATE_INT,
                 ['options' => ['min_range' => 1]]
             );
 
-            if ($companyId === false) {
+            if ($companyId === false || $accessSessionId === false) {
                 http_response_code(422);
 
-                return ['error' => 'Selecione uma empresa antes de trocar o perfil de suporte.'];
+                return ['error' => 'Inicie um acesso de suporte (com motivo) antes de trocar o perfil.'];
+            }
+
+            $accessSession = $this->supportAccess($connection)
+                ->activeSession((int) $accessSessionId, $identity->userId(), (int) $companyId);
+            if ($accessSession === null) {
+                unset($_SESSION['support_impersonation'], $_SESSION['company_id']);
+                http_response_code(409);
+
+                return [
+                    'error' => 'Sua sessão de suporte expirou. Inicie um novo acesso.',
+                    'redirect_url' => '/admin/dashboard',
+                ];
             }
 
             $company = $repository->findCompanyById((int) $companyId);
@@ -223,17 +278,18 @@ final class ApiTenantController extends Controller
             )));
 
             $_SESSION['company_id'] = (int) $company['id'];
-            $_SESSION['support_impersonation'] = [
-                'super_admin_user_id' => $identity->userId(),
+            $_SESSION['support_impersonation'] = array_merge($_SESSION['support_impersonation'], [
                 'company_id' => (int) $company['id'],
                 'company_name' => (string) $company['name'],
                 'profile_selected' => !$useGlobalProfile,
                 'simulated_role' => $role['slug'],
                 'simulated_role_label' => (string) $role['label'],
                 'extra_permissions' => $useGlobalProfile ? [] : $extraPermissions,
-                'started_at' => $_SESSION['support_impersonation']['started_at']
-                    ?? $identity->requestedAt()->format('Y-m-d H:i:s.u'),
-            ];
+            ]);
+            $this->supportAccess($connection)->changeSimulatedRole(
+                (int) $accessSessionId,
+                $role['slug'] !== null ? (string) $role['slug'] : null
+            );
 
             $resolver = new RolePermissionResolver(new RbacRepository($connection));
             $authorization = $useGlobalProfile
@@ -377,6 +433,17 @@ final class ApiTenantController extends Controller
         ];
     }
 
+    private function supportAccess(\PDO $connection): SupportAccessService
+    {
+        $identity = IdentityContext::current();
+
+        return SupportAccessService::fromConnection($connection, [
+            'email' => $identity->email(),
+            'ip_address' => $identity->ipAddress(),
+            'request_id' => $identity->requestId(),
+        ]);
+    }
+
     private function startSession(): void
     {
         if (session_status() === PHP_SESSION_NONE) {
@@ -409,33 +476,6 @@ final class ApiTenantController extends Controller
         return null;
     }
 
-    private function recordImpersonationStart(AuditLogRepository $auditLogs, array $company, ?array $role): void
-    {
-        $identity = IdentityContext::current();
-
-        $auditLogs->insert([
-            'user_id' => $identity->userId(),
-            'company_id' => (int) $company['id'],
-            'actor_email' => $identity->email(),
-            'action' => 'UPDATE',
-            'entity' => 'support_impersonation',
-            'entity_id' => (string) $company['id'],
-            'old_values' => null,
-            'new_values' => json_encode([
-                'event' => 'IMPERSONATION_STARTED',
-                'super_admin_user_id' => $identity->userId(),
-                'target_company_id' => (int) $company['id'],
-                'target_company_name' => (string) $company['name'],
-                'simulated_role' => $role['slug'] ?? null,
-                'simulated_role_label' => $role['label'] ?? 'Super-Admin (sem simulação)',
-                'user_agent' => (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''),
-            ], JSON_THROW_ON_ERROR),
-            'ip_address' => $identity->ipAddress(),
-            'request_id' => $identity->requestId(),
-            'created_at' => $identity->requestedAt()->format('Y-m-d H:i:s.u'),
-        ]);
-    }
-
     private function recordSupportProfileChanged(
         AuditLogRepository $auditLogs,
         array $company,
@@ -455,6 +495,7 @@ final class ApiTenantController extends Controller
             'old_values' => null,
             'new_values' => json_encode([
                 'event' => 'SUPPORT_PROFILE_CHANGED',
+                'support_access_session_id' => $_SESSION['support_impersonation']['access_session_id'] ?? null,
                 'super_admin_user_id' => $identity->userId(),
                 'target_company_id' => (int) $company['id'],
                 'target_company_name' => (string) $company['name'],

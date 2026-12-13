@@ -4,6 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ \App\Security\Csrf::token() }}">
+    <script src="/js/Csrf.js"></script>
     <link id="app-favicon" rel="icon" type="image/png" href="/images/favicons-swiftlypark.png">
     <link rel="apple-touch-icon" href="/images/favicons-swiftlypark.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>

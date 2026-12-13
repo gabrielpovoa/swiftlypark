@@ -270,12 +270,15 @@ $escape = fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, '
             </div>
         </a>
 
-        <a href="/login/logout" class="group/logout flex items-center h-12 rounded-xl text-rose-500/70 hover:bg-rose-500/10 hover:text-rose-500 transition-all duration-300">
+        <form method="POST" action="/login/logout" class="contents">
+{!! \App\Security\Csrf::field() !!}
+<button type="submit" class="group/logout w-full text-left flex items-center h-12 rounded-xl text-rose-500/70 hover:bg-rose-500/10 hover:text-rose-500 transition-all duration-300">
             <div class="w-14 flex-shrink-0 flex justify-center">
                 <i data-lucide="log-out" class="w-5 h-5"></i>
             </div>
             <span class="opacity-0 group-hover:opacity-100 transition-all duration-300 text-sm font-bold">Sair do Sistema</span>
-        </a>
+        </button>
+</form>
     </div>
 </aside>
 
@@ -288,6 +291,7 @@ $escape = fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, '
 
 <script>
     window.SwiftlyParkTenant = Object.assign(window.SwiftlyParkTenant || {}, {
+        isPlatformAdmin: <?= json_encode((bool) $isPlatformAdmin, JSON_THROW_ON_ERROR) ?>,
         currentCompanyId: <?= json_encode($currentCompanyId, JSON_THROW_ON_ERROR) ?>,
         currentCompany: <?= json_encode($currentCompany?->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) ?>,
         supportImpersonation: <?= json_encode($supportCompanyId !== false && $supportCompanyId !== null, JSON_THROW_ON_ERROR) ?>,

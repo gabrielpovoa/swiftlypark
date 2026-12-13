@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Identity\Presentation;
 
+use App\Security\Csrf;
 use App\Context\IdentityContext;
 use App\Context\TenantContext;
 use App\Identity\Infrastructure\IdentityManagementRepository;
@@ -203,11 +204,7 @@ final class IdentityManagementController extends Controller
 
     private function csrfToken(): string
     {
-        if (!isset($_SESSION['identity_csrf'])) {
-            $_SESSION['identity_csrf'] = bin2hex(random_bytes(32));
-        }
-
-        return $_SESSION['identity_csrf'];
+        return Csrf::token();
     }
 
     private function filters(?int $scopeCompanyId = null): array
@@ -236,11 +233,7 @@ final class IdentityManagementController extends Controller
 
     private function hasValidCsrfToken(): bool
     {
-        return isset($_SESSION['identity_csrf'], $_POST['csrf_token'])
-            && hash_equals(
-                $_SESSION['identity_csrf'],
-                (string) $_POST['csrf_token']
-            );
+        return Csrf::verifyRequest();
     }
 
     private function startSession(): void

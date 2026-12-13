@@ -6,7 +6,8 @@ namespace App\Services;
 
 use App\Contracts\CheckoutReceiptMailerInterface;
 use PHPMailer\PHPMailer\Exception;
-use PHPMailer\PHPMailer\PHPMailer;
+use App\Shared\Application\PermanentJobFailure;
+use App\Shared\Infrastructure\Mail\SmtpMailerFactory;
 use RuntimeException;
 
 final class CheckoutReceiptMailer implements CheckoutReceiptMailerInterface
@@ -15,18 +16,17 @@ final class CheckoutReceiptMailer implements CheckoutReceiptMailerInterface
     {
         $email = filter_var((string) ($receipt['recipient_email'] ?? ''), FILTER_VALIDATE_EMAIL);
         if ($email === false) {
-            throw new RuntimeException('Destinatário inválido para o recibo de checkout.');
+            // Repetir não resolve um endereço inválido: falha definitiva.
+            throw new PermanentJobFailure('Destinatário inválido para o recibo de checkout.');
         }
 
-        $mailer = new PHPMailer(true);
-
         try {
-            $this->configureSmtp($mailer);
+            $mailer = SmtpMailerFactory::create();
             $mailer->addAddress($email);
             $mailer->isHTML(true);
             $mailer->Subject = sprintf(
                 'Recibo de estacionamento - %s',
-                $this->plain($receipt['company_name'] ?? 'SwiftlyPark')
+                SmtpMailerFactory::headerSafe($this->plain($receipt['company_name'] ?? 'SwiftlyPark'))
             );
             $mailer->Body = $this->html($receipt);
             $mailer->AltBody = $this->text($receipt);
@@ -34,32 +34,6 @@ final class CheckoutReceiptMailer implements CheckoutReceiptMailerInterface
         } catch (Exception $exception) {
             throw new RuntimeException('Não foi possível enviar o recibo por e-mail.', 0, $exception);
         }
-    }
-
-    private function configureSmtp(PHPMailer $mailer): void
-    {
-        $host = trim((string) getenv('MAIL_HOST'));
-        $username = trim((string) getenv('MAIL_USERNAME'));
-        $password = (string) getenv('MAIL_PASSWORD');
-        $port = (int) getenv('MAIL_PORT');
-        if ($host === '' || $username === '' || $password === '' || $port < 1) {
-            throw new RuntimeException('Configuração SMTP incompleta no ambiente do worker.');
-        }
-
-        $encryption = strtolower(trim((string) (getenv('MAIL_ENCRYPTION') ?: 'tls')));
-        $mailer->isSMTP();
-        $mailer->Host = $host;
-        $mailer->SMTPAuth = true;
-        $mailer->Username = $username;
-        $mailer->Password = $password;
-        $mailer->Port = $port;
-        $mailer->CharSet = 'UTF-8';
-        $mailer->SMTPSecure = match ($encryption) {
-            'ssl', 'smtps' => PHPMailer::ENCRYPTION_SMTPS,
-            'none', '' => '',
-            default => PHPMailer::ENCRYPTION_STARTTLS,
-        };
-        $mailer->setFrom($username, (string) (getenv('MAIL_FROM_NAME') ?: 'SwiftlyPark'));
     }
 
     /** @param array<string, mixed> $receipt */

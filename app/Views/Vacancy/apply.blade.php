@@ -45,6 +45,7 @@ $formData = is_array($formData ?? null) ? $formData : [];
             </header>
 
             <form action="/vacancy/apply" method="POST" class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                {!! \App\Security\Csrf::field() !!}
                 <input type="hidden" name="type" value="<?= htmlspecialchars($type) ?>" />
                 <input type="hidden" name="id_vaga" value="<?= htmlspecialchars($id_vaga) ?>">
 

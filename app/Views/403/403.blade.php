@@ -28,11 +28,14 @@
                     Voltar à página anterior
                 </button>
 
-                <a href="/login/logout"
+                <form method="POST" action="/login/logout" class="contents">
+{!! \App\Security\Csrf::field() !!}
+<button type="submit"
                    class="inline-flex items-center justify-center gap-3 px-7 py-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-xs font-black uppercase tracking-widest transition-all">
                     <i data-lucide="log-out" class="w-4 h-4"></i>
                     Trocar de usuário
-                </a>
+                </button>
+</form>
             </div>
 
             <div class="flex items-center justify-center lg:justify-start gap-2 mt-8 text-slate-600">

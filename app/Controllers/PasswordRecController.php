@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Security\Csrf;
 use App\Exceptions\InvalidOtpException;
 use App\Exceptions\InvalidResetAuthorizationException;
 use App\Repositories\PasswordResetRepository;
@@ -207,21 +208,12 @@ final class PasswordRecController extends Controller
 
     private function csrfToken(): string
     {
-        if (!isset($_SESSION['csrf_token'])) {
-            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-        }
-
-        return $_SESSION['csrf_token'];
+        return Csrf::token();
     }
 
     private function hasValidCsrfToken(): bool
     {
-        $submittedToken = (string) ($_POST['csrf_token'] ?? '');
-        $sessionToken = (string) ($_SESSION['csrf_token'] ?? '');
-
-        return $submittedToken !== ''
-            && $sessionToken !== ''
-            && hash_equals($sessionToken, $submittedToken);
+        return Csrf::verifyRequest();
     }
 
     private function hasActiveAuthorization(): bool

@@ -23,6 +23,7 @@ use App\Exceptions\UnauthorizedException;
 use App\Exceptions\AccessRevokedException;
 use App\Exceptions\ForbiddenException;
 use App\Exceptions\SecurityCriticalException;
+use App\Exceptions\SupportSessionExpiredException;
 use App\Context\IdentityContext;
 use App\Context\TenantContext;
 use App\Middleware\IdentityMiddleware;
@@ -38,29 +39,43 @@ use Config\Database;
 
 $router = new Router();
 
+/**
+ * Tratamento único das exceções de acesso das rotas HTML.
+ * Antes, cada wrapper repetia o mesmo try/catch.
+ */
+function handleAccessExceptions(callable $callback): void
+{
+    try {
+        $callback();
+    } catch (AccessRevokedException $exception) {
+        header('Location: /login?revoked=1');
+        exit;
+    } catch (UnauthorizedException $exception) {
+        header('Location: /login');
+        exit;
+    } catch (SupportSessionExpiredException $exception) {
+        header('Location: /admin/dashboard?support=expired');
+        exit;
+    } catch (ForbiddenException|SecurityCriticalException $exception) {
+        if ($exception instanceof SecurityCriticalException) {
+            auditSecurityCriticalException($exception);
+        }
+
+        (new Controller())->render403();
+    }
+}
+
 // Função para proteger rotas privadas
 function authRequired($callback)
 {
     return function (...$arguments) use ($callback) {
-        try {
+        handleAccessExceptions(function () use ($callback, $arguments) {
             (new IdentityMiddleware())->handle(function () use ($callback, $arguments) {
                 (new TenantMiddleware())->handle(
                     static fn () => $callback(...$arguments)
                 );
             });
-        } catch (AccessRevokedException $exception) {
-            header('Location: /login?revoked=1');
-            exit;
-        } catch (UnauthorizedException $exception) {
-            header('Location: /login');
-            exit;
-        } catch (ForbiddenException|SecurityCriticalException $exception) {
-            if ($exception instanceof SecurityCriticalException) {
-                auditSecurityCriticalException($exception);
-            }
-
-            (new Controller())->render403();
-        }
+        });
     };
 }
 
@@ -80,6 +95,15 @@ function authIdentityRequired($callback)
             header('Content-Type: application/json; charset=UTF-8');
             http_response_code(401);
             echo json_encode(['error' => 'A autenticação é obrigatória.']);
+            exit;
+        } catch (SupportSessionExpiredException $exception) {
+            header('Content-Type: application/json; charset=UTF-8');
+            http_response_code(409);
+            echo json_encode([
+                'error' => 'Sua sessão de suporte expirou. Inicie um novo acesso informando o motivo.',
+                'code' => 'SUPPORT_SESSION_EXPIRED',
+                'redirect_url' => '/admin/dashboard',
+            ]);
             exit;
         }
     };
@@ -143,7 +167,7 @@ function hasGlobalPlatformRole(int $userId): bool
 function adminDashboardRequired($callback)
 {
     return function () use ($callback) {
-        try {
+        handleAccessExceptions(function () use ($callback) {
             (new IdentityMiddleware())->handle(function () use ($callback) {
                 $identity = IdentityContext::current();
 
@@ -161,26 +185,14 @@ function adminDashboardRequired($callback)
                     $callback();
                 });
             });
-        } catch (AccessRevokedException $exception) {
-            header('Location: /login?revoked=1');
-            exit;
-        } catch (UnauthorizedException $exception) {
-            header('Location: /login');
-            exit;
-        } catch (ForbiddenException|SecurityCriticalException $exception) {
-            if ($exception instanceof SecurityCriticalException) {
-                auditSecurityCriticalException($exception);
-            }
-
-            (new Controller())->render403();
-        }
+        });
     };
 }
 
 function superAdminRequired($callback)
 {
     return function (...$arguments) use ($callback) {
-        try {
+        handleAccessExceptions(function () use ($callback, $arguments) {
             (new IdentityMiddleware())->handle(function () use ($callback, $arguments) {
                 $identity = IdentityContext::current();
 
@@ -190,26 +202,14 @@ function superAdminRequired($callback)
 
                 $callback(...$arguments);
             });
-        } catch (AccessRevokedException $exception) {
-            header('Location: /login?revoked=1');
-            exit;
-        } catch (UnauthorizedException $exception) {
-            header('Location: /login');
-            exit;
-        } catch (ForbiddenException|SecurityCriticalException $exception) {
-            if ($exception instanceof SecurityCriticalException) {
-                auditSecurityCriticalException($exception);
-            }
-
-            (new Controller())->render403();
-        }
+        });
     };
 }
 
 function companyGovernanceRequired(string $route, $callback)
 {
     return function (...$arguments) use ($route, $callback) {
-        try {
+        handleAccessExceptions(function () use ($route, $callback, $arguments) {
             (new IdentityMiddleware())->handle(function () use ($route, $callback, $arguments) {
                 $identity = IdentityContext::current();
                 if (hasGlobalPlatformRole($identity->userId())) {
@@ -233,46 +233,27 @@ function companyGovernanceRequired(string $route, $callback)
                     );
                 });
             });
-        } catch (AccessRevokedException $exception) {
-            header('Location: /login?revoked=1');
-            exit;
-        } catch (UnauthorizedException $exception) {
-            header('Location: /login');
-            exit;
-        } catch (ForbiddenException|SecurityCriticalException $exception) {
-            if ($exception instanceof SecurityCriticalException) {
-                auditSecurityCriticalException($exception);
-            }
-            (new Controller())->render403();
-        }
+        });
     };
 }
 
 // Rota raiz: login ou home conforme sessão
 $router->get('', function () {
-    session_start();
     if (!isset($_SESSION['user_id'])) {
-        $controller = new LoginController();
-    } else {
-        try {
-            (new IdentityMiddleware())->handle(function () {
-                $identity = IdentityContext::current();
-                $isPlatformAdmin = hasGlobalPlatformRole($identity->userId());
-
-                header('Location: ' . ($isPlatformAdmin ? '/admin/dashboard' : '/operational/dashboard'));
-                exit;
-            });
-        } catch (AccessRevokedException $exception) {
-            header('Location: /login?revoked=1');
-            exit;
-        } catch (UnauthorizedException $exception) {
-            header('Location: /login');
-            exit;
-        }
+        (new LoginController())->index();
 
         return;
     }
-    $controller->index();
+
+    handleAccessExceptions(function () {
+        (new IdentityMiddleware())->handle(function () {
+            $identity = IdentityContext::current();
+            $isPlatformAdmin = hasGlobalPlatformRole($identity->userId());
+
+            header('Location: ' . ($isPlatformAdmin ? '/admin/dashboard' : '/operational/dashboard'));
+            exit;
+        });
+    });
 });
 
 $router->get('operational/dashboard', permissionRequired('dashboard.view', 'operational/dashboard', function () {
@@ -296,9 +277,14 @@ $router->post('login/password-required', function () {
     $controller = new LoginController();
     $controller->updateRequiredPassword();
 });
+// Logout só por POST + CSRF: um <img src="/login/logout"> em outro site
+// não consegue mais derrubar a sessão do usuário.
+$router->post('login/logout', function () {
+    (new LoginController())->logout();
+});
 $router->get('login/logout', function () {
-    $controller = new LoginController();
-    $controller->logout();
+    header('Location: /');
+    exit;
 });
 $router->get('login/recovery', function () {
     $controller = new PasswordRecController();

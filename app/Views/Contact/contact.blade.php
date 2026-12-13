@@ -31,6 +31,7 @@
             <?php endif; ?>
 
             <form action="<?= htmlspecialchars($formAction ?? '/Contact/SendSMTP') ?>" method="POST" class="space-y-5">
+                {!! \App\Security\Csrf::field() !!}
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div class="relative group">
@@ -42,7 +43,7 @@
 
                     <div class="relative group">
                         <i data-lucide="mail" class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-blue-500 transition-colors w-5 h-5"></i>
-                        <input type="email" name="email" value="<?= htmlspecialchars($email ?? '') ?>" required
+                        <input type="email" name="email" value="<?= htmlspecialchars($email ?? '') ?>" required maxlength="255"
                                class="w-full pl-12 pr-4 py-4 rounded-2xl bg-white/[0.03] border border-white/5 text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:bg-white/[0.05] transition-all"
                                placeholder="seu@email.com">
                     </div>
@@ -50,7 +51,7 @@
 
                 <div class="relative group">
                     <i data-lucide="message-square" class="absolute left-4 top-5 text-slate-500 group-focus-within:text-blue-500 transition-colors w-5 h-5"></i>
-                    <textarea name="message" rows="5" required
+                    <textarea name="message" rows="5" required minlength="10" maxlength="5000"
                               class="resize-none w-full pl-12 pr-4 py-4 rounded-2xl bg-white/[0.03] border border-white/5 text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:bg-white/[0.05] transition-all"
                               placeholder="Como podemos ajudar você hoje?"><?= htmlspecialchars($message ?? '') ?></textarea>
                 </div>
@@ -125,6 +126,34 @@
                         </a>
                     </div>
                     <i data-lucide="message-circle" class="absolute -bottom-4 -right-4 w-32 h-32 text-white/10 -rotate-12 group-hover:scale-110 transition-transform"></i>
+                </div>
+            <?php endif; ?>
+
+            <?php if (!empty($recentTickets)) : ?>
+                <div class="bg-white/[0.03] border border-white/5 rounded-[2.5rem] p-8">
+                    <h3 class="text-white font-bold mb-6 flex items-center gap-2">
+                        <i data-lucide="history" class="w-5 h-5 text-blue-500"></i>
+                        Meus tickets recentes
+                    </h3>
+                    <ul class="space-y-3">
+                        <?php foreach ($recentTickets as $recentTicket) : ?>
+                            <?php
+                                $statusLabel = [
+                                    'OPEN' => 'Aberto',
+                                    'IN_PROGRESS' => 'Em atendimento',
+                                    'RESOLVED' => 'Resolvido',
+                                    'CLOSED' => 'Encerrado',
+                                ][(string) $recentTicket['status']] ?? (string) $recentTicket['status'];
+                            ?>
+                            <li class="p-4 bg-white/[0.02] rounded-2xl border border-white/5">
+                                <div class="flex items-center justify-between gap-3">
+                                    <span class="font-mono text-xs font-black tracking-widest text-white"><?= htmlspecialchars((string) $recentTicket['ticket_number']) ?></span>
+                                    <span class="text-[10px] font-black uppercase tracking-widest text-blue-400"><?= htmlspecialchars($statusLabel) ?></span>
+                                </div>
+                                <p class="mt-2 text-xs text-slate-500 line-clamp-2"><?= htmlspecialchars((string) $recentTicket['excerpt']) ?></p>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
                 </div>
             <?php endif; ?>
         </div>

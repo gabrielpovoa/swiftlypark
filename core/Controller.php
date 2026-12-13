@@ -121,6 +121,18 @@
             exit;
         }
 
+        public function renderSessionExpired(): void
+        {
+            if (!headers_sent()) {
+                http_response_code(419);
+            }
+
+            $this->setView('403/403', [
+                'title' => 'Sessão expirada - SwiftlyPark',
+                'message' => 'Sua sessão expirou ou o formulário não pôde ser validado. Recarregue a página e tente novamente.',
+            ], false);
+        }
+
         public function render403(): void
         {
             http_response_code(403);

@@ -7,6 +7,7 @@ use App\Parking\Application\ParkingService;
 use App\Parking\Infrastructure\PdoParkingGateway;
 use App\Context\IdentityContext;
 use App\Services\AuthorizationService;
+use App\Security\Csrf;
 use App\Security\InputSanitizer;
 use DomainException;
 
@@ -194,10 +195,6 @@ class VacancyController extends Controller
     public function manage()
     {
         $model = new ParkingService(new PdoParkingGateway());
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
-        }
-        $_SESSION['vacancy_checkout_csrf'] ??= bin2hex(random_bytes(32));
 
         // Recebe filtros via GET
         $categoria = $_GET['categoria'] ?? null;
@@ -212,7 +209,7 @@ class VacancyController extends Controller
                 'categoria' => $categoria,
                 'placa' => $placa
             ],
-            'checkoutCsrfToken' => $_SESSION['vacancy_checkout_csrf'],
+            'checkoutCsrfToken' => Csrf::token(),
         ]);
     }
     public function finishVacancy()
@@ -247,14 +244,7 @@ class VacancyController extends Controller
             return;
         }
 
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
-        }
-        $expectedCsrf = $_SESSION['vacancy_checkout_csrf'] ?? '';
-        if (!is_string($csrfToken)
-            || $expectedCsrf === ''
-            || !hash_equals($expectedCsrf, $csrfToken)
-        ) {
+        if (!Csrf::isValid(is_string($csrfToken) ? $csrfToken : Csrf::tokenFromRequest())) {
             http_response_code(419);
             echo json_encode([
                 'success' => false,

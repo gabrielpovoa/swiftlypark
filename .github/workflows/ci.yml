@@ -103,7 +103,14 @@ jobs:
       - name: Install dependencies
         run: composer install --prefer-dist --no-interaction --no-progress
       - name: Install MySQL client
-        run: sudo apt-get update && sudo apt-get install --yes mysql-client
+        # A imagem ubuntu-latest já traz o cliente mysql; reinstalar via apt
+        # reconfigura o mysql-server pré-instalado e quebra o job.
+        run: |
+          if command -v mysql >/dev/null 2>&1; then
+            mysql --version
+          else
+            sudo apt-get update && sudo apt-get install --yes --no-install-recommends default-mysql-client
+          fi
       - name: Run integration suite
         run: bash tests/ci/run-integration.sh
 

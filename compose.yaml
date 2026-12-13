@@ -76,8 +76,11 @@ services:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_ALLOW_EMPTY_PASSWORD: "no"
 
+    # Porta no host configurável (DB_HOST_PORT no .env), útil quando já
+    # existe um MySQL local usando a 3306. A aplicação não depende dela:
+    # app e worker falam com o banco pela rede interna do Docker.
     ports:
-      - "3306:3306"
+      - "${DB_HOST_PORT:-3306}:3306"
 
     volumes:
       - swiftly-db-data:/var/lib/mysql

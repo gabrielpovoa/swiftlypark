@@ -99,9 +99,10 @@ O acesso a dados já usava prepared statements. Foi reforçado:
 `composer.json` (só lock): `phpoffice/phpspreadsheet` 5.9 → 5.12 (XXE/DoS),
 `symfony/*` 7.4.26, `nesbot/carbon` 3.15.2.
 
-**Pendente:** `phpmailer/phpmailer` só tem correção na 7.4+ (major). O uso no
-projeto não toca nas propriedades afetadas (Priority, DKIM, anexos, `mail()`),
-mas o `composer audit` do CI continua falhando até a migração para `^7.4`.
+`phpmailer/phpmailer` foi migrado para `^7.4` (7.5.0) na branch
+`feature/phpmailer-7`, eliminando os advisories restantes. Todos os mailers
+foram validados enviando para um servidor SMTP local (autenticação, UTF-8,
+Reply-To e bloqueio de header injection).
 
 ## Migrations
 

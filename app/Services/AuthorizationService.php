@@ -18,11 +18,23 @@ final class AuthorizationService
     {
         $this->assertValidPermission($permission);
 
+        // The real global Super Admin can traverse every authorized view. When
+        // support simulation is active, IdentityMiddleware exposes only the
+        // simulated tenant role here, so this bypass is intentionally disabled.
+        if ($this->hasAnyRole(['super-admin'])) {
+            return true;
+        }
+
         return in_array(
             $permission,
             $this->identity->permissions(),
             true
         );
+    }
+
+    public function hasAnyRole(array $roles): bool
+    {
+        return array_intersect($roles, $this->identity->roleSlugs()) !== [];
     }
 
     public function check(string $permission): void

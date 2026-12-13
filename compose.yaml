@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # --------------------------------------------------------
   # APP (Apache + PHP + Composer)
@@ -12,13 +10,21 @@ services:
       - "8080:80"
     volumes:
       - .:/var/www/html
+      # Seed de assets existentes no workspace. O volume nomeado abaixo cobre
+      # public/uploads; por isso os arquivos do host precisam de uma montagem
+      # separada para serem copiados sem sobrescrever uploads já persistidos.
+      - ./public/uploads:/var/www/seed-uploads:ro
       - swiftly-uploads:/var/www/html/public/uploads
     working_dir: /var/www/html
 
     # O bind mount acima preserva as permissões do host. O volume dedicado
     # é preparado para o usuário que executa o Apache antes da inicialização.
     command: >
-      bash -c "install -d -o www-data -g www-data -m 0750 /var/www/html/public/uploads
+      bash -c "install -d -o www-data -g www-data -m 0775 /var/www/html/public/uploads /var/www/html/public/uploads/companies
+      && install -d -m 0777 /var/www/html/storage/framework/views
+      && cp -an /var/www/seed-uploads/. /var/www/html/public/uploads/
+      && chown -R www-data:www-data /var/www/html/public/uploads
+      && chmod -R u+rwX,g+rwX /var/www/html/public/uploads
       && composer install
       && apache2-foreground"
 
@@ -27,7 +33,31 @@ services:
       - DB_DATABASE=parking
       - DB_USERNAME=root
       - DB_PASSWORD=root
+      - JOB_QUEUE_KEY=${JOB_QUEUE_KEY:-swiftlypark-local-job-queue-key-change-in-production}
 
+    networks:
+      - swiftly-network
+    depends_on:
+      - db
+
+  # --------------------------------------------------------
+  # WORKER (fila assíncrona de e-mails)
+  # --------------------------------------------------------
+  worker:
+    build: .
+    container_name: swiftlypark-worker
+    restart: always
+    volumes:
+      - .:/var/www/html
+      - swiftly-uploads:/var/www/html/public/uploads
+    working_dir: /var/www/html
+    command: php cli/worker.php
+    environment:
+      - DB_HOST=db
+      - DB_DATABASE=parking
+      - DB_USERNAME=root
+      - DB_PASSWORD=root
+      - JOB_QUEUE_KEY=${JOB_QUEUE_KEY:-swiftlypark-local-job-queue-key-change-in-production}
     networks:
       - swiftly-network
     depends_on:
@@ -46,8 +76,11 @@ services:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_ALLOW_EMPTY_PASSWORD: "no"
 
+    # Porta no host configurável (DB_HOST_PORT no .env), útil quando já
+    # existe um MySQL local usando a 3306. A aplicação não depende dela:
+    # app e worker falam com o banco pela rede interna do Docker.
     ports:
-      - "3306:3306"
+      - "${DB_HOST_PORT:-3306}:3306"
 
     volumes:
       - swiftly-db-data:/var/lib/mysql

@@ -1,5 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
     const month = document.getElementById("finance-month");
+    const company = document.getElementById("finance-company");
     if (!month) return;
 
     let dailyChart;
@@ -10,24 +11,39 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     const load = async () => {
-        const response = await fetch(`/finance/data?month=${encodeURIComponent(month.value)}`);
-        if (!response.ok) throw new Error("Falha ao carregar dados financeiros.");
+        const companyQuery = company ? `&company_id=${encodeURIComponent(company.value)}` : "";
+        const response = await fetch(`/finance/data?month=${encodeURIComponent(month.value)}${companyQuery}`);
+        if (!response.ok) {
+            let message = "Falha ao carregar dados financeiros.";
+            try {
+                const payload = await response.json();
+                message = payload.error || message;
+            } catch (_) {
+            }
+
+            throw new Error(message);
+        }
+
         const data = await response.json();
         const exportLink = document.getElementById("finance-export");
         const printLink = document.getElementById("finance-print");
 
         if (exportLink) {
-            exportLink.href = `/finance/export?month=${encodeURIComponent(month.value)}`;
+            exportLink.href = `/finance/export?month=${encodeURIComponent(month.value)}${companyQuery}`;
         }
 
         if (printLink) {
-            printLink.href = `/finance/print?month=${encodeURIComponent(month.value)}`;
+            printLink.href = `/finance/print?month=${encodeURIComponent(month.value)}${companyQuery}`;
         }
 
         document.getElementById("gross-revenue").textContent =
             currency.format(data.metrics.gross_revenue);
         document.getElementById("net-revenue").textContent =
             currency.format(data.metrics.net_revenue);
+        document.getElementById("rotating-revenue").textContent =
+            currency.format(data.metrics.rotating_revenue);
+        document.getElementById("monthly-revenue").textContent =
+            currency.format(data.metrics.monthly_revenue);
         document.getElementById("average-ticket").textContent =
             currency.format(data.metrics.average_ticket);
         document.getElementById("occupancy-rate").textContent =
@@ -41,9 +57,26 @@ document.addEventListener("DOMContentLoaded", () => {
 
         dailyChart?.destroy();
         methodChart?.destroy();
-        dailyChart = chart("daily-chart", "line", data.charts.daily_revenue);
-        methodChart = chart("method-chart", "doughnut", data.charts.payment_methods);
+        if (window.Chart) {
+            dailyChart = dailyRevenueChart("daily-chart", data.charts.daily_revenue);
+            methodChart = chart("method-chart", "doughnut", data.charts.payment_methods);
+        }
         renderOperatorRanking(data.operators.top_parking);
+        document.querySelectorAll(".animate-pulse").forEach((element) =>
+            element.classList.remove("animate-pulse")
+        );
+    };
+
+    const renderError = (error) => {
+        const container = document.getElementById("operator-ranking");
+        if (container) {
+            container.innerHTML = `
+                <div class="rounded-2xl bg-rose-500/10 border border-rose-500/20 p-5 text-rose-300 font-bold">
+                    ${escapeHtml(error.message || "Não foi possível carregar o BI financeiro.")}
+                </div>
+            `;
+        }
+
         document.querySelectorAll(".animate-pulse").forEach((element) =>
             element.classList.remove("animate-pulse")
         );
@@ -133,6 +166,59 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     );
 
-    month.addEventListener("change", () => load().catch(console.error));
-    load().catch(console.error);
+    const dailyRevenueChart = (id, source) => new Chart(
+        document.getElementById(id),
+        {
+            type: "line",
+            data: {
+                labels: source.labels,
+                datasets: [
+                    {
+                        label: "Receita rotativa",
+                        data: source.rotating,
+                        borderColor: "#10b981",
+                        backgroundColor: "rgba(16,185,129,.12)",
+                        fill: true,
+                        tension: .35,
+                    },
+                    {
+                        label: "Receita mensalista",
+                        data: source.monthly,
+                        borderColor: "#f59e0b",
+                        backgroundColor: "rgba(245,158,11,.08)",
+                        fill: true,
+                        tension: .35,
+                    },
+                    {
+                        label: "Receita total",
+                        data: source.total,
+                        borderColor: "#60a5fa",
+                        backgroundColor: "transparent",
+                        borderDash: [6, 5],
+                        fill: false,
+                        tension: .35,
+                    },
+                ],
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: "index", intersect: false },
+                plugins: { legend: { labels: { color: "#94a3b8" } } },
+                scales: {
+                    x: { ticks: { color: "#64748b" }, grid: { color: "rgba(255,255,255,.04)" } },
+                    y: { ticks: { color: "#64748b", callback: value => currency.format(value) }, grid: { color: "rgba(255,255,255,.04)" } },
+                },
+            },
+        }
+    );
+
+    month.addEventListener("change", () => load().catch(renderError));
+    company?.addEventListener("change", () => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("company_id", company.value);
+        window.history.replaceState({}, "", url);
+        load().catch(renderError);
+    });
+    load().catch(renderError);
 });

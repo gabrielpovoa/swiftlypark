@@ -1,123 +1,93 @@
 <?php
 namespace App\Controllers;
 
+use App\Context\IdentityContext;
+use App\Context\TenantContext;
+use App\Support\Application\OpenSupportTicket;
+use App\Support\Domain\SupportValidationException;
+use App\Support\Infrastructure\PdoSupportTicketRepository;
+use App\Shared\Application\JobDispatcher;
+use Config\Database;
 use Core\Controller;
-use PHPMailer\PHPMailer\PHPMailer;
-use PHPMailer\PHPMailer\Exception;
+use Throwable;
 
+/**
+ * Central de tickets de suporte.
+ *
+ * O ticket é gravado no banco e os e-mails (equipe + confirmação ao
+ * solicitante) saem pela fila de jobs. A resposta é imediata e não depende
+ * do SMTP estar disponível.
+ */
 class ContactController extends Controller
 {
+    private const FLASH_KEY = '_contact_flash';
+
     public function index()
     {
-        $this->setView('Contact/contact', [
+        $flash = $_SESSION[self::FLASH_KEY] ?? [];
+        unset($_SESSION[self::FLASH_KEY]);
+
+        $identity = IdentityContext::current();
+        $recentTickets = [];
+
+        try {
+            $recentTickets = (new PdoSupportTicketRepository((new Database())->connect()))
+                ->recentByUser($identity->userId(), 5);
+        } catch (Throwable $throwable) {
+            // Tabela ainda não migrada não deve derrubar a página de contato.
+            error_log('[contact] ' . $throwable->getMessage());
+        }
+
+        $this->setView('Contact/contact', array_merge([
             'title' => 'Ticket - SwiftlyPark',
-        ]);
+            'name' => $_SESSION['user_name'] ?? '',
+            'email' => $identity->email(),
+            'recentTickets' => $recentTickets,
+        ], $flash));
     }
 
     public function SendSMTP()
     {
-        // Garante que a sessão está ativa para pegar o nome do usuário
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
-        }
+        $identity = IdentityContext::current();
+        $company = TenantContext::instance()->getCompany();
+        $connection = (new Database())->connect();
 
-        header('Content-Type: text/html; charset=UTF-8');
-
-        // 1. Priorizamos o nome da SESSION, se não houver, usamos o do POST ou 'Visitante'
-        $nomeUsuarioLogado = $_SESSION['user_name'] ?? ($_POST['name'] ?? 'Visitante');
-        $emailCliente      = $_POST['email'] ?? '';
-        $mensagem          = $_POST['message'] ?? '';
-
-        if (!$this->validateField($nomeUsuarioLogado, $emailCliente, $mensagem)) {
-            $this->setView('Contact/contact', [
-                'title' => 'Ticket - SwiftlyPark',
-                'errorMessage' => 'Por favor, preencha todos os campos corretamente.'
-            ]);
-            return;
-        }
-
-        $ticketNumber = strtoupper(uniqid('TK-'));
-        $subject = "Novo Ticket SwiftlyPark: $ticketNumber";
-
-        // 2. Passamos o $nomeUsuarioLogado para o template do e-mail
-        $body = $this->getEmailTemplate(
-            "Novo Ticket Recebido",
-            $mensagem, // Passamos apenas a mensagem bruta, o template cuida da formatação
-            $ticketNumber,
-            $nomeUsuarioLogado // Novo parâmetro
+        $service = new OpenSupportTicket(
+            new PdoSupportTicketRepository($connection),
+            JobDispatcher::fromConnection($connection),
+            hourlyLimit: max(1, (int) (getenv('SUPPORT_TICKET_HOURLY_LIMIT') ?: 5))
         );
 
-        $suporteEmail = getenv('MAIL_USERNAME');
-
-        // 3. Enviamos o e-mail usando o nome do usuário como remetente visual
-        if ($this->sendEmail($suporteEmail, $subject, $body, $nomeUsuarioLogado)) {
-            $this->setView('Contact/contact', [
-                'title' => 'Ticket - SwiftlyPark',
-                'successMessage' => 'Sua mensagem foi enviada com sucesso! Em breve entraremos em contato.',
-                'ticketNumber' => $ticketNumber
-            ]);
-        } else {
-            $this->setView('Contact/contact', [
-                'title' => 'Ticket - SwiftlyPark',
-                'errorMessage' => 'Erro ao enviar o email. Tente novamente mais tarde.'
-            ]);
-        }
-    }
-
-    private function validateField($name, $email, $msg)
-    {
-        $name  = filter_var($name, FILTER_SANITIZE_SPECIAL_CHARS);
-        $email = filter_var($email, FILTER_SANITIZE_EMAIL);
-        $msg   = strip_tags($msg, '<br><strong><b><i><u><p>');
-
-        return $name && $email && $msg;
-    }
-
-    // Atualizado para aceitar o clientName e passar para a View do e-mail
-    private function getEmailTemplate($title, $message, $ticketNumber, $clientName)
-    {
-        ob_start();
-        // As variáveis abaixo ficam disponíveis dentro de ticket.php
-        $data = [
-            'title' => $title,
-            'message' => $message,
-            'ticketNumber' => $ticketNumber,
-            'clientName' => $clientName
-        ];
-        extract($data);
-
-        include __DIR__ . '/../Views/Contact/ticket.php';
-        return ob_get_clean();
-    }
-
-    private function sendEmail($to, $subject, $body, $fromName = null)
-    {
-        $mail = new PHPMailer(true);
-        $mail->CharSet  = 'UTF-8';
-        $mail->Encoding = 'base64';
-        $mail->isHTML(true);
-
         try {
-            $mail->isSMTP();
-            $mail->Host       = getenv('MAIL_HOST');
-            $mail->SMTPAuth   = true;
-            $mail->Username   = getenv('MAIL_USERNAME');
-            $mail->Password   = getenv('MAIL_PASSWORD');
-            $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-            $mail->Port       = getenv('MAIL_PORT');
+            $ticket = $service->open([
+                'user_id' => $identity->userId(),
+                'company_id' => $company?->id(),
+                'company_name' => $company?->name(),
+                'name' => $_SESSION['user_name'] ?? ($_POST['name'] ?? ''),
+                'email' => $_POST['email'] ?? $identity->email(),
+                'message' => $_POST['message'] ?? '',
+                'ip_address' => $identity->ipAddress(),
+            ]);
 
-            // Configuramos o remetente fixo (seu e-mail SMTP) mas com o nome do usuário
-            $mail->setFrom(getenv('MAIL_USERNAME'), $fromName ?? getenv('MAIL_FROM_NAME'));
-            $mail->addAddress($to, 'Equipe SwiftlyPark');
-
-            $mail->Subject = $subject;
-            $mail->Body    = $body;
-
-            $mail->send();
-            return true;
-        } catch (Exception $e) {
-            // Em produção, logue o erro em vez de dar echo
-            return false;
+            $_SESSION[self::FLASH_KEY] = [
+                'successMessage' => 'Ticket registrado! Você receberá a confirmação por e-mail e nossa equipe já foi avisada.',
+                'ticketNumber' => $ticket['ticket_number'],
+            ];
+        } catch (SupportValidationException $exception) {
+            $_SESSION[self::FLASH_KEY] = [
+                'errorMessage' => $exception->getMessage(),
+                'message' => mb_substr((string) ($_POST['message'] ?? ''), 0, 5000),
+            ];
+        } catch (Throwable $throwable) {
+            error_log('[contact] Falha ao abrir ticket: ' . $throwable->getMessage());
+            $_SESSION[self::FLASH_KEY] = [
+                'errorMessage' => 'Não foi possível registrar o ticket agora. Tente novamente em instantes.',
+                'message' => mb_substr((string) ($_POST['message'] ?? ''), 0, 5000),
+            ];
         }
+
+        // Post/Redirect/Get: recarregar a página não reenvia o ticket.
+        header('Location: /Contact', true, 303);
+        exit;
     }
 }

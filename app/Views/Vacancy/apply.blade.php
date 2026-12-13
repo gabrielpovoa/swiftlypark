@@ -1,0 +1,160 @@
+<?php
+$vehicleTypes = [
+        'moto' => ['icon' => 'bike', 'title' => 'Moto', 'color' => 'text-amber-400', 'bg' => 'bg-amber-400/10'],
+        'carro' => ['icon' => 'car', 'title' => 'Carro', 'color' => 'text-blue-400', 'bg' => 'bg-blue-400/10'],
+        'caminhao' => ['icon' => 'truck', 'title' => 'Caminhão', 'color' => 'text-emerald-400', 'bg' => 'bg-emerald-400/10'],
+        'app' => ['icon' => 'smartphone', 'title' => 'App', 'color' => 'text-emerald-400', 'bg' => 'bg-emerald-400/10'],
+];
+
+$type = $selectedType ?? $_GET['type'] ?? 'carro';
+$vehicle = $vehicleTypes[$type] ?? $vehicleTypes['carro'];
+$formData = is_array($formData ?? null) ? $formData : [];
+?>
+
+<section class="min-h-screen w-full bg-[#0b0e14] flex items-center justify-center p-4 md:p-10 relative overflow-hidden">
+
+    <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-blue-600/5 blur-[120px] rounded-full pointer-events-none"></div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 w-full max-w-6xl relative z-10">
+
+        <div class="lg:col-span-1 flex flex-col gap-6">
+            <div class="bg-white/[0.02] backdrop-blur-xl border border-white/5 rounded-[2.5rem] p-8 flex flex-col items-center justify-center shadow-2xl transition-all duration-500 hover:border-blue-500/30">
+                <div class="p-6 rounded-3xl <?= $vehicle['bg'] ?> mb-4">
+                    <i data-lucide="<?= $vehicle['icon'] ?? 'car' ?>" class="w-16 h-16 <?= $vehicle['color'] ?? 'text-white' ?>"></i>
+                </div>
+                <h3 class="text-white text-2xl font-black italic tracking-tighter"><?= $vehicle['title'] ?></h3>
+                <span class="text-slate-500 text-[10px] uppercase font-black tracking-[0.2em] mt-2">Vaga Selecionada</span>
+            </div>
+
+            <div class="hidden lg:flex flex-col bg-blue-600/10 border border-blue-500/20 rounded-[2rem] p-6">
+                <div class="flex items-center gap-3 text-blue-400 mb-2">
+                    <i data-lucide="info" class="w-5 h-5"></i>
+                    <span class="font-bold text-xs uppercase tracking-widest">Dica de UX</span>
+                </div>
+                <p class="text-slate-400 text-xs leading-relaxed">Verifique a placa e o horário de entrada antes de confirmar para evitar erros no relatório.</p>
+            </div>
+        </div>
+
+        <div class="lg:col-span-3 bg-white/[0.02] backdrop-blur-3xl border border-white/5 rounded-[2.5rem] p-8 md:p-12 shadow-2xl relative overflow-hidden">
+
+            <header class="mb-10 text-center md:text-left">
+                <h2 class="text-3xl md:text-4xl font-black text-white tracking-tighter italic">
+                    Check-in de <span class="text-blue-500 italic uppercase">Entrada</span>
+                </h2>
+                <div class="h-1 w-20 bg-blue-600 mt-2 mx-auto md:ml-0 rounded-full"></div>
+            </header>
+
+            <form action="/vacancy/apply" method="POST" class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                {!! \App\Security\Csrf::field() !!}
+                <input type="hidden" name="type" value="<?= htmlspecialchars($type) ?>" />
+                <input type="hidden" name="id_vaga" value="<?= htmlspecialchars($id_vaga) ?>">
+
+                <div class="md:col-span-2 space-y-2">
+                    <label class="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">Proprietário / Condutor</label>
+                    <div class="relative group">
+                        <i data-lucide="user" class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-blue-500 transition-colors w-5 h-5"></i>
+                        <input type="text" name="owner_name" required
+                               value="<?= htmlspecialchars((string) ($formData['ownerName'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                               class="w-full pl-12 pr-4 py-4 rounded-2xl bg-white/[0.03] border border-white/5 text-white placeholder-slate-600 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                               placeholder="Digite o nome completo">
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <label class="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">Contato</label>
+                    <div class="relative group">
+                        <i data-lucide="phone" class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-blue-500 transition-colors w-5 h-5"></i>
+                        <input type="tel" name="phone" required
+                               value="<?= htmlspecialchars((string) ($formData['phone'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                               class="w-full pl-12 pr-4 py-4 rounded-2xl bg-white/[0.03] border border-white/5 text-white placeholder-slate-600 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                               placeholder="(00) 00000-0000">
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <label class="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">Identificação (Placa)</label>
+                    <div class="relative group">
+                        <i data-lucide="hash" class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-blue-500 transition-colors w-5 h-5"></i>
+                        <input type="text" name="plate" required maxlength="8"
+                               value="<?= htmlspecialchars((string) ($formData['plate'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                               class="w-full pl-12 pr-4 py-4 rounded-2xl bg-white/[0.03] border border-white/5 text-white placeholder-slate-600 text-sm uppercase font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                               placeholder="BRA-2E19">
+                    </div>
+                </div>
+
+                <div class="md:col-span-2 space-y-2">
+                    <label class="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">Hora de Início</label>
+                    <div class="relative group">
+                        <i data-lucide="clock" class="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-blue-500 transition-colors w-5 h-5"></i>
+                        <input
+                               type="time"
+                               lang="pt-BR"
+                               name="entry_time"
+                               id="entry_time"
+                               required
+                               value="<?= htmlspecialchars((string) ($formData['entryTime'] ?? date('H:i')), ENT_QUOTES, 'UTF-8') ?>"
+                               class="w-full pl-12 pr-4 py-4 rounded-2xl bg-white/[0.03] border border-white/5 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
+                        />
+                    </div>
+                </div>
+
+                <button type="button" onclick="openConfirmationModal()"
+                        class="md:col-span-2 w-full py-5 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl font-black uppercase tracking-[0.2em] text-xs transition-all duration-300 shadow-xl shadow-blue-600/20 active:scale-[0.98] flex items-center justify-center gap-3">
+                    <i data-lucide="check-circle" class="w-5 h-5"></i>
+                    Confirmar Estacionamento
+                </button>
+            </form>
+        </div>
+    </div>
+
+
+    <div id="confirmModal" class="hidden fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#0b0e14]/80 backdrop-blur-sm">
+        <div class="bg-[#1f2b4a] border border-white/10 w-full max-w-md rounded-[2.5rem] p-8 shadow-2xl animate-in fade-in zoom-in duration-300">
+            <div class="text-center mb-6">
+                <div class="w-16 h-16 bg-yellow-500/10 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-yellow-500/20">
+                    <i data-lucide="search" class="w-8 h-8 text-yellow-500"></i>
+                </div>
+                <h3 class="text-white text-xl font-black italic tracking-tighter uppercase">Conferência de Dados</h3>
+                <p class="text-slate-400 text-xs mt-1 font-bold">Revise as informações antes de salvar</p>
+            </div>
+
+            <div class="space-y-4 bg-white/[0.03] p-6 rounded-3xl border border-white/5 mb-8">
+                <div class="flex justify-between text-sm">
+                    <span class="text-slate-500 font-bold uppercase text-[10px]">Placa:</span>
+                    <span id="reviewPlate" class="text-blue-400 font-black tracking-widest uppercase"></span>
+                </div>
+                <div class="flex justify-between text-sm border-t border-white/5 pt-4">
+                    <span class="text-slate-500 font-bold uppercase text-[10px]">Entrada:</span>
+                    <span id="reviewTime" class="text-white font-mono italic"></span>
+                </div>
+                <p class="border-t border-white/5 pt-4 text-xs text-slate-400">
+                    O valor será calculado automaticamente no checkout conforme o tempo de permanência.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+                <button onclick="closeConfirmationModal()" class="py-4 rounded-2xl bg-white/5 text-slate-400 font-bold text-xs uppercase tracking-widest hover:bg-white/10 transition-all">
+                    Corrigir
+                </button>
+                <button onclick="submitRealForm()" class="py-4 rounded-2xl bg-blue-600 text-white font-black text-xs uppercase tracking-widest shadow-lg shadow-blue-600/20 hover:bg-blue-500 transition-all">
+                    Confirmar
+                </button>
+            </div>
+        </div>
+    </div>
+
+</section>
+
+<?php if (!empty($alert) && is_array($alert)): ?>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            Swal.fire({
+                icon: <?= json_encode($alert['icon'] ?? 'info', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+                title: <?= json_encode($alert['title'] ?? 'Atenção', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+                text: <?= json_encode($alert['message'] ?? '', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+                confirmButtonText: 'Entendi',
+                confirmButtonColor: '#2563eb'
+            });
+        });
+    </script>
+<?php endif; ?>

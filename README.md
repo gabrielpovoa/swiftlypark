@@ -10,11 +10,14 @@ plataforma.
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![CI](https://github.com/gabrielpovoa/swiftlypark/actions/workflows/ci.yml/badge.svg)
 
+![Modo de suporte ativo no ambiente de um cliente](docs/screenshots/modo-suporte.png)
+
 ---
 
 ## Sumário
 
 - [Funcionalidades](#funcionalidades)
+- [Telas](#telas)
 - [Início rápido](#início-rápido)
 - [Configuração](#configuração)
 - [Arquitetura](#arquitetura)
@@ -58,6 +61,17 @@ ativa** da sessão define qual papel vale em cada requisição.
 
 ---
 
+## Telas
+
+| | |
+| --- | --- |
+| ![Login](docs/screenshots/login.png) **Login** com CSRF, bloqueio por tentativas e mensagem genérica. | ![Dashboard global](docs/screenshots/dashboard-global.png) **Dashboard global** do Super-Admin com KPIs de todas as empresas. |
+| ![Operação](docs/screenshots/operacional.png) **Operação** com check-in rápido por categoria e fluxo do mês. | ![Vagas](docs/screenshots/vagas.png) **Vagas** por categoria, com busca por placa. |
+| ![Financeiro](docs/screenshots/financeiro.png) **BI financeiro** com receita rotativa e mensalista, exportação CSV e PDF. | ![Empresas](docs/screenshots/empresas.png) **Diretório de empresas** com vínculos e pendências de acesso. |
+| ![Auditoria](docs/screenshots/auditoria.png) **Trilha de auditoria** de quem fez o quê, com filtros. | ![Modo suporte](docs/screenshots/modo-suporte.png) **Modo suporte** com motivo, prazo de expiração e encerramento. |
+
+---
+
 ## Início rápido
 
 Pré-requisitos: **Docker** e **Docker Compose**.
@@ -83,10 +97,12 @@ docker compose exec app php cli/create-super-admin.php \
 | --- | --- |
 | Aplicação | http://localhost:8080 |
 | phpMyAdmin | http://localhost:8081 |
-| MySQL (host) | `127.0.0.1:3306`, banco `parking` |
+| MySQL (host) | `127.0.0.1:3306` (ou `DB_HOST_PORT`), banco `parking` |
 
 > As credenciais `root/root` do `compose.yaml` servem **apenas para
-> desenvolvimento local**.
+> desenvolvimento local**. Se a porta 3306 já estiver ocupada por um MySQL
+> instalado na máquina, defina `DB_HOST_PORT=3307` no `.env`: app e worker usam a
+> rede interna do Docker e não dependem dessa porta.
 
 ---
 
@@ -99,6 +115,7 @@ definidas no ambiente real (compose, CI, orquestrador) têm precedência sobre o
 | Variável | Para quê |
 | --- | --- |
 | `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | Conexão MySQL. |
+| `DB_HOST_PORT` | Porta em que o Docker Compose publica o MySQL no host (padrão 3306). |
 | `JOB_QUEUE_KEY` | Chave AES-256-GCM dos payloads da fila (mín. 24 caracteres). **Obrigatória.** |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_*` | SMTP usado pelo worker. |
 | `SUPPORT_TEAM_EMAIL` | Caixa que recebe os tickets. |
@@ -282,6 +299,12 @@ bash tests/ci/run-integration.sh     # MySQL real: migrations, concorrência, fi
 ```
 
 A integração exige `DB_*` e `JOB_QUEUE_KEY` apontando para um banco **descartável**.
+
+O `composer.lock` é resolvido para **PHP 8.2** (`config.platform.php` no
+`composer.json`), a versão mínima suportada e a usada no CI. Assim, um
+`composer update` feito numa máquina com PHP mais novo não trava dependências
+que o CI não consegue instalar. E-mails usam **PHPMailer 7**; o
+`composer audit` roda no CI e bloqueia dependências com vulnerabilidade conhecida.
 
 O CI (GitHub Actions) roda as três suítes e o build da imagem Docker. O fluxo é
 **Git Flow**: `feature/*` → `develop` → `release/*` → `main`

@@ -35,6 +35,7 @@ $roleMetadata = $roleMetadata ?? [
 
                         <?php if (!empty($canChangePhoto)): ?>
                         <form action="/Profile/uploadPhoto" method="POST" enctype="multipart/form-data">
+                            {!! \App\Security\Csrf::field() !!}
                             <label for="photo"
                                class="absolute inset-0 bg-black/60 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
                                 <i data-lucide="camera" class="w-8 h-8 text-white mb-1"></i>
@@ -112,11 +113,14 @@ $roleMetadata = $roleMetadata ?? [
                     </li>
                 </ul>
 
-                <a href="/login/logout"
+                <form method="POST" action="/login/logout" class="contents">
+{!! \App\Security\Csrf::field() !!}
+<button type="submit"
                    class="mt-5 w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white/5 hover:bg-rose-500/10 border border-white/10 hover:border-rose-500/20 text-slate-400 hover:text-rose-400 text-[10px] font-black uppercase tracking-widest transition-colors">
                     <i data-lucide="log-out" class="w-4 h-4"></i>
                     Encerrar sessão
-                </a>
+                </button>
+</form>
             </div>
         </aside>
 
@@ -158,6 +162,7 @@ $roleMetadata = $roleMetadata ?? [
                                 <div class="mt-4">
                                     <?php if (!empty($canChangePassword)): ?>
                                         <form action="/Profile/changePassword" method="POST" class="space-y-5">
+                                            {!! \App\Security\Csrf::field() !!}
                                             <div class="space-y-3">
                                                 <label for="current_password" class="text-sm font-semibold text-slate-300 ml-1 flex items-center gap-2">
                                                     <i data-lucide="lock" class="w-4 h-4 opacity-50"></i>
@@ -220,6 +225,7 @@ $roleMetadata = $roleMetadata ?? [
                                 </summary>
                                 <div class="mt-4">
                                     <form action="/Profile/updateProfile" method="POST" class="space-y-4">
+                                        {!! \App\Security\Csrf::field() !!}
                                         <input type="hidden" name="target_user_id" value="<?= (int) ($targetUserId ?? 0) ?>">
                                         <div class="space-y-3">
                                             <label for="profile_name" class="text-sm font-semibold text-slate-300 ml-1 flex items-center gap-2">

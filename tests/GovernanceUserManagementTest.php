@@ -115,7 +115,7 @@ $service = new UserProvisioningService(
     $connection,
     $identity,
     null,
-    null,
+    new \App\Services\NotificationService(),
     $passwords,
     $mailer
 );

@@ -4,35 +4,73 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Shared\Application\JobDispatcher;
+use App\Shared\Application\PermanentJobFailure;
+use App\Shared\Infrastructure\Mail\SmtpMailerFactory;
+use PDO;
 use PHPMailer\PHPMailer\Exception;
-use PHPMailer\PHPMailer\PHPMailer;
+use RuntimeException;
 
+/**
+ * E-mail de boas-vindas ao criar uma conta.
+ *
+ * Antes o envio era SMTP síncrono dentro da requisição: com o servidor de
+ * e-mail lento ou fora do ar, a criação de usuário travava por minutos.
+ * Agora a requisição só enfileira o job (mail.account_created) e o worker
+ * faz o envio com retry.
+ */
 final class NotificationService
 {
+    public const JOB_ACCOUNT_CREATED = 'mail.account_created';
+
+    /**
+     * Informe $jobs ou $connection. Com $connection, o dispatcher só é criado
+     * quando um e-mail for de fato enfileirado.
+     */
+    public function __construct(
+        private ?JobDispatcher $jobs = null,
+        private readonly ?PDO $connection = null
+    ) {
+    }
+
     public function accountCreated(
         string $email,
         string $name,
         string $companyName
     ): void {
-        if ((string) getenv('MAIL_HOST') === '') {
+        if ($this->jobs === null && $this->connection !== null) {
+            $this->jobs = JobDispatcher::fromConnection($this->connection);
+        }
+
+        if ($this->jobs === null) {
             return;
         }
 
-        $mailer = new PHPMailer(true);
+        $this->jobs->dispatch(
+            self::JOB_ACCOUNT_CREATED,
+            ['email' => $email, 'name' => $name, 'company_name' => $companyName],
+            JobDispatcher::QUEUE_MAIL,
+            5
+        );
+    }
+
+    /**
+     * Executado pelo worker.
+     *
+     * @param array<string, mixed> $payload
+     */
+    public function sendAccountCreated(array $payload): void
+    {
+        $email = filter_var(trim((string) ($payload['email'] ?? '')), FILTER_VALIDATE_EMAIL);
+        if ($email === false) {
+            throw new PermanentJobFailure('Destinatário inválido para o e-mail de boas-vindas.');
+        }
+
+        $name = SmtpMailerFactory::headerSafe((string) ($payload['name'] ?? ''), 120);
+        $companyName = SmtpMailerFactory::headerSafe((string) ($payload['company_name'] ?? ''), 150);
 
         try {
-            $mailer->isSMTP();
-            $mailer->Host = (string) getenv('MAIL_HOST');
-            $mailer->SMTPAuth = true;
-            $mailer->Username = (string) getenv('MAIL_USERNAME');
-            $mailer->Password = (string) getenv('MAIL_PASSWORD');
-            $mailer->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-            $mailer->Port = (int) getenv('MAIL_PORT');
-            $mailer->CharSet = 'UTF-8';
-            $mailer->setFrom(
-                (string) getenv('MAIL_USERNAME'),
-                (string) (getenv('MAIL_FROM_NAME') ?: 'SwiftlyPark')
-            );
+            $mailer = SmtpMailerFactory::create();
             $mailer->addAddress($email, $name);
             $mailer->isHTML(false);
             $mailer->Subject = 'Conta Criada - Bem-vindo ao SwiftlyPark';
@@ -45,7 +83,7 @@ final class NotificationService
             );
             $mailer->send();
         } catch (Exception $exception) {
-            error_log('Falha ao enviar notificação de conta criada: ' . $exception->getMessage());
+            throw new RuntimeException('Não foi possível enviar o e-mail de boas-vindas.', 0, $exception);
         }
     }
 }

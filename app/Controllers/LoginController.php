@@ -1,6 +1,10 @@
 <?php
 namespace App\Controllers;
 
+use App\Security\Csrf;
+use App\Security\LoginThrottle;
+use App\Security\SessionManager;
+use App\Support\Application\SupportAccessService;
 use App\Authorization\Repositories\RbacRepository;
 use App\Authorization\Services\RolePermissionResolver;
 use App\Repositories\TenantRepository;
@@ -10,6 +14,9 @@ use Config\Database;
 
 class LoginController extends Controller
 {
+    /** Hash bcrypt descartável usado quando o e-mail não existe. */
+    private const DUMMY_HASH = '$2y$10$0zj6MQ2Em28tc7uGFreoZ.kauoSwavaYR4eGliRzvek7FXtk22GmS';
+
     // Mostra a página de login
     public function index() {
         $this->setView('Login/login', [
@@ -24,82 +31,99 @@ class LoginController extends Controller
     // Autentica o usuário
     public function authenticate()
     {
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
-        }
+        $email = trim((string) ($_POST['email'] ?? ''));
+        $password = (string) ($_POST['password'] ?? '');
+        $connection = (new Database())->connect();
+        $throttle = LoginThrottle::fromEnvironment($connection);
+        $throttleKey = LoginThrottle::key($email, (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
 
-        $email = trim($_POST['email'] ?? '');
-        $password = $_POST['password'] ?? '';
-
-        $model = new LoginModel();
-        $user = $model->getUserByEmail($email); // Busca login + usuário
-
-        if (
-            $user
-            && password_verify($password, $user['senha_hash'])
-            && $user['deleted_at'] !== null
-        ) {
-            $this->setView('Login/login', [
-                'title' => 'Login - SwiftlyPark',
-                'error' => 'Seu acesso foi revogado. Entre em contato com o administrador do sistema.'
-            ], false);
+        $lockedMinutes = $throttle->lockedForMinutes($throttleKey);
+        if ($lockedMinutes > 0) {
+            http_response_code(429);
+            $this->renderLoginError(sprintf(
+                'Muitas tentativas de login. Tente novamente em %d minuto(s).',
+                $lockedMinutes
+            ));
 
             return;
         }
 
-        if ($user && password_verify($password, $user['senha_hash'])) {
-            if ((int) ($user['password_reset_required'] ?? 0) === 1) {
-                session_regenerate_id(true);
-                $_SESSION['force_password_reset_user_id'] = (int) $user['id_usuario'];
-                $_SESSION['force_password_reset_email'] = $user['email'];
-                header('Location: /login/password-required');
-                exit;
-            }
+        $model = new LoginModel();
+        $user = $email !== '' ? $model->getUserByEmail($email) : null;
 
-            // Login bem-sucedido
-            session_regenerate_id(true);
+        // Sempre executa password_verify, mesmo sem usuário, para que o tempo
+        // de resposta não revele se o e-mail existe.
+        $passwordMatches = password_verify(
+            $password,
+            is_array($user) ? (string) $user['senha_hash'] : self::DUMMY_HASH
+        );
 
-            $_SESSION['user_id']    = $user['id_usuario'];
-            $_SESSION['user_email'] = $user['email'];
-            $_SESSION['user_name']  = $user['nome'];
-            $_SESSION['user_photo'] = $user['photo'] ?? null;
+        if (!is_array($user) || !$passwordMatches) {
+            $throttle->registerFailure($throttleKey);
+            $this->renderLoginError('E-mail ou senha inválidos.');
 
-            $connection = (new Database())->connect();
-            $company = (new TenantRepository($connection))
-                ->findFirstCompanyForUser((int) $user['id_usuario']);
-            if ($company !== null) {
-                $_SESSION['company_id'] = (int) $company['id'];
-            }
-
-            $authorization = (new RolePermissionResolver(
-                new RbacRepository($connection)
-            ))->resolve(
-                (int) $user['id_usuario'],
-                $company !== null ? (int) $company['id'] : null
-            );
-            $_SESSION['permissions'] = $authorization->permissions();
-            $_SESSION['role_slugs'] = $authorization->roleSlugs();
-            $_SESSION['role_metadata'] = $authorization
-                ->roleMetadata()
-                ->toArray();
-
-            header('Location: /');
-            exit;
-        } else {
-            // Login inválido
-            $error = $user ? 'Senha incorreta.' : 'Email não encontrado.';
-            $this->setView('Login/login', [
-                'title' => 'Login - SwiftlyPark',
-                'error' => $error
-            ], false);
+            return;
         }
+
+        $throttle->clear($throttleKey);
+
+        if ($user['deleted_at'] !== null) {
+            $this->renderLoginError('Seu acesso foi revogado. Entre em contato com o administrador do sistema.');
+
+            return;
+        }
+
+        if ((int) ($user['password_reset_required'] ?? 0) === 1) {
+            session_regenerate_id(true);
+            Csrf::rotate();
+            $_SESSION['force_password_reset_user_id'] = (int) $user['id_usuario'];
+            $_SESSION['force_password_reset_email'] = $user['email'];
+            header('Location: /login/password-required');
+            exit;
+        }
+
+        // Login bem-sucedido: novo ID de sessão e novo token CSRF
+        // (impede fixação de sessão e reaproveitamento de token anônimo).
+        session_regenerate_id(true);
+        Csrf::rotate();
+
+        $_SESSION['user_id']    = $user['id_usuario'];
+        $_SESSION['user_email'] = $user['email'];
+        $_SESSION['user_name']  = $user['nome'];
+        $_SESSION['user_photo'] = $user['photo'] ?? null;
+
+        $company = (new TenantRepository($connection))
+            ->findFirstCompanyForUser((int) $user['id_usuario']);
+        if ($company !== null) {
+            $_SESSION['company_id'] = (int) $company['id'];
+        }
+
+        $authorization = (new RolePermissionResolver(
+            new RbacRepository($connection)
+        ))->resolve(
+            (int) $user['id_usuario'],
+            $company !== null ? (int) $company['id'] : null
+        );
+        $_SESSION['permissions'] = $authorization->permissions();
+        $_SESSION['role_slugs'] = $authorization->roleSlugs();
+        $_SESSION['role_metadata'] = $authorization
+            ->roleMetadata()
+            ->toArray();
+
+        header('Location: /');
+        exit;
+    }
+
+    private function renderLoginError(string $error): void
+    {
+        $this->setView('Login/login', [
+            'title' => 'Login - SwiftlyPark',
+            'error' => $error,
+        ], false);
     }
 
     public function showPasswordRequired(): void
     {
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
-        }
 
         if (!isset($_SESSION['force_password_reset_user_id'])) {
             header('Location: /login');
@@ -117,9 +141,6 @@ class LoginController extends Controller
 
     public function updateRequiredPassword(): void
     {
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
-        }
 
         if (!isset($_SESSION['force_password_reset_user_id'])
             || !$this->validCsrf()) {
@@ -160,29 +181,33 @@ class LoginController extends Controller
 
     private function csrfToken(): string
     {
-        if (!isset($_SESSION['login_csrf'])) {
-            $_SESSION['login_csrf'] = bin2hex(random_bytes(32));
-        }
-
-        return $_SESSION['login_csrf'];
+        return Csrf::token();
     }
 
     private function validCsrf(): bool
     {
-        return isset($_SESSION['login_csrf'], $_POST['csrf_token'])
-            && hash_equals($_SESSION['login_csrf'], (string) $_POST['csrf_token']);
+        return Csrf::verifyRequest();
     }
 
-    // Logout do usuário
+    // Logout do usuário (somente POST com CSRF; ver routes/web.php)
     public function logout()
     {
-        if (session_status() === PHP_SESSION_NONE) {
-            session_start();
+        $userId = filter_var($_SESSION['user_id'] ?? null, FILTER_VALIDATE_INT);
+        $accessSessionId = filter_var(
+            $_SESSION['support_impersonation']['access_session_id'] ?? null,
+            FILTER_VALIDATE_INT
+        );
+
+        if ($userId !== false && $accessSessionId !== false) {
+            try {
+                SupportAccessService::fromConnection((new Database())->connect())
+                    ->end((int) $accessSessionId, (int) $userId, SupportAccessService::END_LOGOUT);
+            } catch (\Throwable $throwable) {
+                error_log('[logout] ' . $throwable->getMessage());
+            }
         }
 
-        // Limpa todas as variáveis de sessão
-        $_SESSION = [];
-        session_destroy();
+        SessionManager::destroy();
 
         header('Location: /login');
         exit;

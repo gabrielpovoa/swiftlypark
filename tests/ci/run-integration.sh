@@ -15,3 +15,4 @@ mysql "${mysql_args[@]}" < tests/Fixtures/integration-database-seed.sql
 php tests/Integration/FinancialLedgerIntegrationTest.php
 php tests/Integration/ConcurrencyIntegrationTest.php
 php tests/Integration/JobQueueIntegrationTest.php
+php tests/Integration/SupportAndSecurityIntegrationTest.php

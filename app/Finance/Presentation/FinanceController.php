@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Finance\Presentation;
 
+use App\Security\Csrf;
 use App\Authorization\Repositories\RbacRepository;
 use App\Authorization\Services\RolePermissionResolver;
 use App\Context\IdentityContext;
@@ -284,20 +285,12 @@ final class FinanceController extends Controller
 
     private function csrfToken(): string
     {
-        if (!isset($_SESSION['finance_csrf'])) {
-            $_SESSION['finance_csrf'] = bin2hex(random_bytes(32));
-        }
-
-        return $_SESSION['finance_csrf'];
+        return Csrf::token();
     }
 
     private function validCsrf(): bool
     {
-        return isset($_SESSION['finance_csrf'], $_POST['csrf_token'])
-            && hash_equals(
-                $_SESSION['finance_csrf'],
-                (string) $_POST['csrf_token']
-            );
+        return Csrf::verifyRequest();
     }
 
     private function startSession(): void

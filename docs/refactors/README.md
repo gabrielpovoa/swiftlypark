@@ -47,6 +47,7 @@ nunca na raiz do projeto.
 39. [REFACTOR-039 — Blade nas pastas menores de views](REFACTOR-039-BLADE-SMALL-VIEW-FOLDERS.md)
 40. [REFACTOR-040 — Conclusão da migração das views para Blade](REFACTOR-040-BLADE-FINAL-VIEWS.md)
 45. [REFACTOR-045 — Migrations formais](REFACTOR-045-FORMAL-DATABASE-MIGRATIONS.md)
+46. [REFACTOR-046 — Segurança, fila de jobs e acesso de suporte](REFACTOR-046-SECURITY-JOBS-SUPPORT-ACCESS.md)
 
 ## Retomada rápida
 

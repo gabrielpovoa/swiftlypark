@@ -27,6 +27,7 @@
                 <?php endif; ?>
 
                 <form action="/login/authenticate" method="POST" class="space-y-6">
+{!! \App\Security\Csrf::field() !!}
 
                     <div class="space-y-2">
                         <label for="email" class="text-[10px] font-black uppercase tracking-widest text-slate-500 ml-1">E-mail Corporativo</label>

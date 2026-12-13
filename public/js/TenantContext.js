@@ -70,16 +70,112 @@
     installAxiosInterceptor();
     document.addEventListener('DOMContentLoaded', installAxiosInterceptor);
 
-    async function switchTenant(companyId) {
+    function escapeHtml(value) {
+        const element = document.createElement('div');
+        element.textContent = String(value ?? '');
+
+        return element.innerHTML;
+    }
+
+    /**
+     * Super-Admin precisa justificar o acesso ao ambiente de um cliente.
+     * Retorna { reason, ticket_number } ou null se o usuário cancelar.
+     */
+    async function askSupportAccessReason(companyName) {
+        if (!window.Swal) {
+            const reason = window.prompt(`Motivo do acesso de suporte a ${companyName || 'esta empresa'}:`);
+
+            return reason ? { reason, ticket_number: '' } : null;
+        }
+
+        const result = await window.Swal.fire({
+            title: 'Acesso de suporte',
+            html: `
+                <p style="margin:0 0 14px;font-size:13px">
+                    Você vai acessar o ambiente de <strong>${escapeHtml(companyName || 'empresa')}</strong>.
+                    O acesso expira automaticamente e todas as ações ficam auditadas.
+                </p>
+                <textarea id="support-access-reason" class="swal2-textarea" maxlength="500"
+                    placeholder="Motivo do acesso (obrigatório, mín. 10 caracteres)" style="margin:0 0 10px;width:100%"></textarea>
+                <input id="support-access-ticket" class="swal2-input" maxlength="32"
+                    placeholder="Ticket (opcional) ex.: TK-20261213-AB12CD" style="margin:0;width:100%">
+            `,
+            focusConfirm: false,
+            showCancelButton: true,
+            confirmButtonText: 'Iniciar suporte',
+            cancelButtonText: 'Cancelar',
+            confirmButtonColor: '#f59e0b',
+            preConfirm: () => {
+                const reason = document.getElementById('support-access-reason').value.trim();
+                const ticket = document.getElementById('support-access-ticket').value.trim().toUpperCase();
+
+                if (reason.length < 10) {
+                    window.Swal.showValidationMessage('Descreva o motivo com pelo menos 10 caracteres.');
+
+                    return false;
+                }
+
+                if (ticket && !/^TK-\d{8}-[A-Z0-9]{6}$/.test(ticket)) {
+                    window.Swal.showValidationMessage('Ticket inválido. Formato: TK-AAAAMMDD-XXXXXX.');
+
+                    return false;
+                }
+
+                return { reason, ticket_number: ticket };
+            },
+        });
+
+        return result.isConfirmed ? result.value : null;
+    }
+
+    async function postSwitch(companyId, supportAccess) {
         const response = await fetch('/api/v1/tenant/switch', {
             method: 'POST',
             headers: {
                 'Accept': 'application/json',
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ company_id: Number.parseInt(companyId, 10) }),
+            body: JSON.stringify(Object.assign(
+                { company_id: Number.parseInt(companyId, 10) },
+                supportAccess || {}
+            )),
         });
         const payload = await response.json().catch(() => ({}));
+
+        return { response, payload };
+    }
+
+    async function switchTenant(companyId, companyName) {
+        let supportAccess = null;
+
+        const tenant = (root.tenants || []).find((item) => String(item.id) === String(companyId));
+        if (root.isPlatformAdmin && !(tenant && tenant.has_membership)) {
+            supportAccess = await askSupportAccessReason(companyName);
+            if (!supportAccess) {
+                const cancelled = new Error('Acesso de suporte cancelado.');
+                cancelled.cancelled = true;
+                throw cancelled;
+            }
+        }
+
+        let { response, payload } = await postSwitch(companyId, supportAccess);
+
+        // O servidor é a fonte da verdade: se exigir motivo, pergunta e repete.
+        if (response.status === 422 && payload.requires_reason && !supportAccess) {
+            supportAccess = await askSupportAccessReason(companyName);
+            if (!supportAccess) {
+                const cancelled = new Error('Acesso de suporte cancelado.');
+                cancelled.cancelled = true;
+                throw cancelled;
+            }
+            ({ response, payload } = await postSwitch(companyId, supportAccess));
+        }
+
+        // Sessão de suporte anterior expirou: o servidor já limpou o contexto,
+        // então basta repetir a troca uma vez.
+        if (response.status === 409 && payload.code === 'SUPPORT_SESSION_EXPIRED') {
+            ({ response, payload } = await postSwitch(companyId, supportAccess));
+        }
 
         if (!response.ok || payload.error) {
             throw new Error(payload.error || 'Não foi possível trocar a empresa.');
@@ -121,6 +217,11 @@
             }),
         });
         const payload = await response.json().catch(() => ({}));
+
+        if (response.status === 409 && payload.redirect_url) {
+            window.location.href = payload.redirect_url;
+            return payload;
+        }
 
         if (!response.ok || payload.error) {
             throw new Error(payload.error || 'Não foi possível atualizar o perfil de suporte.');
@@ -186,7 +287,11 @@
                 setSwitcherLoading(container, true);
 
                 try {
-                    const payload = await switchTenant(select.value);
+                    const selectedOption = select.options[select.selectedIndex];
+                    const payload = await switchTenant(
+                        select.value,
+                        selectedOption ? selectedOption.textContent.trim() : ''
+                    );
                     if (payload.redirect_url) {
                         window.location.href = payload.redirect_url;
                         return;
@@ -196,6 +301,11 @@
                 } catch (error) {
                     if (previousCompanyId) {
                         select.value = previousCompanyId;
+                    }
+
+                    if (error.cancelled) {
+                        setSwitcherLoading(container, false);
+                        return;
                     }
 
                     if (window.Swal) {
@@ -279,10 +389,33 @@
 
     document.addEventListener('DOMContentLoaded', bindSupportProfile);
 
+    function bindEndSupport() {
+        document.querySelectorAll('[data-end-support]').forEach((button) => {
+            if (button.dataset.bound === 'true') {
+                return;
+            }
+
+            button.dataset.bound = 'true';
+            button.addEventListener('click', async () => {
+                button.disabled = true;
+                try {
+                    const payload = await switchGlobal();
+                    window.location.href = payload.redirect_url || '/admin/dashboard';
+                } catch (error) {
+                    button.disabled = false;
+                    window.Swal ? window.Swal.fire({ icon: 'error', title: 'Erro', text: error.message }) : alert(error.message);
+                }
+            });
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', bindEndSupport);
+
     window.SwiftlyParkTenant = Object.assign(root, {
         getCurrentCompanyId,
         setCurrentCompanyId,
         switchTenant,
+        switchGlobal,
         updateSupportProfile,
     });
 })();

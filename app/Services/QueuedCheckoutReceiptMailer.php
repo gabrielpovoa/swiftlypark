@@ -32,7 +32,23 @@ final class QueuedCheckoutReceiptMailer implements CheckoutReceiptMailerInterfac
             'mail.checkout_receipt',
             $this->cipher->encrypt($receipt),
             'mail',
-            5
+            5,
+            self::uniqueKey($receipt)
         );
+    }
+
+    /**
+     * Um recibo por estadia: se o checkout for reprocessado, o e-mail não
+     * é enfileirado (nem enviado) de novo.
+     *
+     * @param array<string, mixed> $receipt
+     */
+    public static function uniqueKey(array $receipt): ?string
+    {
+        $stayId = (int) ($receipt['stay_id'] ?? 0);
+
+        return $stayId > 0
+            ? sprintf('checkout_receipt:%d:%d', (int) ($receipt['company_id'] ?? 0), $stayId)
+            : null;
     }
 }

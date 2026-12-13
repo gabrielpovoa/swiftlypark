@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Billing\Presentation;
 
+use App\Security\Csrf;
 use App\Context\IdentityContext;
 use App\Authorization\Services\CompanyAccessGuard;
 use App\Exceptions\ForbiddenException;
@@ -356,16 +357,12 @@ final class AdminCompanyBillingController extends Controller
 
     private function hasValidCsrf(): bool
     {
-        return isset($_SESSION['admin_csrf'], $_POST['csrf_token'])
-            && hash_equals($_SESSION['admin_csrf'], (string) $_POST['csrf_token']);
+        return Csrf::verifyRequest();
     }
 
     private function csrfToken(): string
     {
-        if (!isset($_SESSION['admin_csrf'])) {
-            $_SESSION['admin_csrf'] = bin2hex(random_bytes(32));
-        }
-        return $_SESSION['admin_csrf'];
+        return Csrf::token();
     }
 
     private function redirect(int $companyId): never

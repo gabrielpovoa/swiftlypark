@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Billing\Presentation;
 
+use App\Security\Csrf;
 use App\Context\IdentityContext;
 use App\Authorization\Services\CompanyAccessGuard;
 use App\Exceptions\ForbiddenException;
@@ -332,8 +333,7 @@ final class AdminMonthlyContractController extends Controller
 
     private function hasValidCsrf(): bool
     {
-        return isset($_SESSION['admin_csrf'], $_POST['csrf_token'])
-            && hash_equals($_SESSION['admin_csrf'], (string) $_POST['csrf_token']);
+        return Csrf::verifyRequest();
     }
 
     private function startSession(): void
